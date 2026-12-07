@@ -85,7 +85,7 @@ A tela mostra o que falta, item por item.
 | Variável | O que é |
 |---|---|
 | `PAINEL_SENHA` | A senha de entrada. Recomendado: 8 caracteres ou mais |
-| `GITHUB_TOKEN` | Token *fine-grained* só deste repositório, com as permissões da tabela abaixo |
+| `GITHUB_TOKEN` | Token *fine-grained* com as permissões da tabela abaixo em **dois** repositórios: `Oria-Digital` (o trabalho: PRs, issues, branches, merge) e `oria-plataforma-agentes` (só leitura de Contents: o quadro e a chave do merge moram aí). Sem o segundo, o painel mostra erro de leitura do quadro, nunca "merge desligado" |
 
 Permissões do token:
 

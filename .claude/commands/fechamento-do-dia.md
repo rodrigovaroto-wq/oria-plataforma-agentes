@@ -36,7 +36,7 @@ laço até R+2h55.
 | Rede | Caminho "sem merge" (passo 5) |
 
 - **A hora vem do script**, nunca de `date` puro, porque a máquina está em UTC:
-  `bash .claude/robo/checkpoint.sh - hora <HH:MM>` responde `PASSOU` ou `FALTAM n min`.
+  `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - hora <HH:MM>` responde `PASSOU` ou `FALTAM n min`.
 - A janela do turno B termina em S+5h (raia 1: 17:50). A parada dura deixa 10 minutos para
   salvar.
 - O `send_later` do CI nunca é marcado para depois da parada dura.
@@ -65,7 +65,7 @@ git push origin HEAD && test -z "$(git status --porcelain)" && echo pronto
 **Rede (raia 1: 18:40).** Faça só o que está aqui. Não rode o passo 0 do `/turno` inteiro: ele
 cria branch quando não há nenhuma.
 
-0. **Pausa, antes de tudo:** `bash .claude/robo/checkpoint.sh <sel> pausa`, com a tabela do
+0. **Pausa, antes de tudo:** `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> pausa`, com a tabela do
    `/turno` passo 0.0. Sem isto a rede restaurava, fundia a main, abria o PR e despachava dois
    Opus toda noite da pausa, e só parava no passo 5.0 (revisor, 03/12/2026).
 1. `date +%s > /tmp/robo-inicio` e o batimento (`/turno` passo 0.1).
@@ -77,30 +77,31 @@ cria branch quando não há nenhuma.
 3. O dia já fechou sem merge? Então encerre sem notificar:
 
    ```bash
-   grep -F "dia sem merge $(bash .claude/robo/checkpoint.sh - data)" <quadro>
+   grep -F "dia sem merge $(bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data)" /home/user/oria-plataforma-agentes/<quadro>
    ```
 
 4. Restaure (`/turno` passo 0.4) e ligue o checkpoint (`/turno` passo 0.5).
 5. Se houve `RESTAURADO`: **antes** de fechar a fatia, leia as respostas do dono da sua raia
    (`/turno` passo 0.7, inteiro, inclusive o 1.5 se houver cancelamento). Depois, classifique a
-   fatia com `bash .claude/robo/checkpoint.sh <branch> classificar` (`/turno` 0.4,
+   fatia com `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> classificar` (`/turno` 0.4,
    linha `RESTAURADO`, que diz o que fazer com cada saída). `CANCELADA #r` → descarte-a como
-   lá, commitando o quadro antes. `ITEM #r` → feche-a ou descarte-a, como no bloco do turno B. Sem isso, uma resposta "cancelar" dada depois do corte
+   lá, gravando o quadro antes (modo `quadro`). `ITEM #r` → feche-a ou descarte-a, como no bloco do turno B. Sem isso, uma resposta "cancelar" dada depois do corte
    do B era ignorada pela rede, que fundia a fatia feita depois da ordem de parar (revisor,
    rodada 2 dos ajustes).
 
-**Só o quadro mudou?** (turno B e rede) Uma branch que só tem commit de quadro (um turno sem
-item possível, por exemplo) não vira PR:
+**A branch não mudou nada?** (turno B e rede) Uma branch sem nenhuma diferença da main (um turno
+sem item possível, por exemplo) não vira PR. O quadro não conta aqui: ele vive na plataforma e
+nunca está na branch do alvo:
 
 ```bash
-d="$(git -c core.quotePath=false diff --no-renames --name-only origin/main...HEAD)" && echo diff-ok && { printf '%s\n' "$d" | grep -vxF -e <quadro> -e .claude/robo/QUADRO.md | grep -q . || echo so-quadro; }
+d="$(git -c core.quotePath=false diff --no-renames --name-only origin/main...HEAD)" && echo diff-ok && { printf '%s\n' "$d" | grep -q . || echo so-quadro; }
 ```
 
 Sem `diff-ok` → o `git diff` falhou (sem merge-base, por exemplo): regra 4 do `/turno`, nunca
 "nada a fechar". Um pipe sem `pipefail` imprimia `so-quadro` quando o diff morria, e uma branch
 com trabalho real não virava PR, calada (revisor, ciclo 1 das raias, reproduzido num clone raso).
 
-`so-quadro` → nada a fechar. Faça o "Salvar e sair" e encerre sem notificar. A branch segue para
+`so-quadro` (a branch não tem diferença da main) → nada a fechar. Faça o "Salvar e sair" e encerre sem notificar. A branch segue para
 o próximo item.
 
 **A rede nunca aproveita a revisão de outra sessão.** Ela refaz tudo a partir do passo 1, mesmo
@@ -122,8 +123,8 @@ git fetch -q origin main && git merge --no-edit origin/main
     `.claude/COMANDOS-CANONICOS.md` (o bloco "geradores", e `node .claude/conhecimento/indexar.mjs`
     por último). Eles reescrevem o arquivo inteiro, marcas de conflito inclusive. Depois,
     `git add` do regerado.
-  - **`ESTADO.md`, `Business Plan/06_execucao/PLANO_DE_EXECUCAO.md`, a "Fila do dono" de
-    `.claude/robo/QUADRO.md`, `.claude/memory/MEMORY.md` ou `Business Plan/07_decisoes/README.md`**:
+  - **`ESTADO.md`, `Business Plan/06_execucao/PLANO_DE_EXECUCAO.md`,
+    `.claude/memory/MEMORY.md` ou `Business Plan/07_decisoes/README.md`**:
     mantenha as duas entradas, a da main e a da branch, sem apagar linha de nenhuma. A exceção é
     a linha "Migration mais nova" do `ESTADO.md`: fica uma só, a que cita a migration de número
     maior (o `Supabase/test/run.sh` reprova duas declarações diferentes).
@@ -147,10 +148,10 @@ git fetch -q origin main && git merge --no-edit origin/main
 3. **A branch ficou dentro das reservas da raia?**
 
    ```bash
-   bash .claude/robo/checkpoint.sh <branch> fora
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> fora
    ```
 
-   E os testes não encolheram? `bash .claude/robo/checkpoint.sh <branch> testes`. `TESTES-OK n`
+   E os testes não encolheram? `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> testes`. `TESTES-OK n`
    com n > 0 → abra (ou comente no aberto) `Robô: bloqueio — <item> muda teste <marca>` com as
    linhas `TESTE-…`/`ASSERT-…` e siga o caminho "sem merge". Tirar assert, apagar teste ou pôr
    skip/only/todo é decisão do dono, nunca do robô.
@@ -208,7 +209,7 @@ git fetch -q origin main && git merge --no-edit origin/main
    - No máximo 3 ciclos. Terceiro ciclo fora do critério → caminho "sem merge", com os achados
      no `<quadro>`.
 6. Guarde a saída literal dos revisores do ciclo que passou. Ela vai no PR.
-7. **Bloqueio aberto pelo turno.** Liste com `bash .claude/robo/checkpoint.sh <sel> perguntas`
+7. **Bloqueio aberto pelo turno.** Liste com `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> perguntas`
    (paginado; sem `PERGUNTAS-OK` → caminho "sem merge": erro não é "nenhum bloqueio"). Se existir
    issue aberta com título começando por
    `Robô: bloqueio —` e terminando com a `<marca>` da sua raia (ou sem marca nenhuma: as de
@@ -222,7 +223,7 @@ Siga `.claude/commands/autopilot.md` **etapa 5**, menos o passo 5.1 de lá: o pu
 e recusado é a regra 3. Use o template, a trilha, as fatias, medido × suposto e o que o dono faz
 à mão. Cole a saída literal dos revisores do ciclo que passou (passo 2.6) e os BAIXO deixados, e uma
 linha própria `Revisado: <SHA completo de /tmp/robo-revisado>`: o painel do dono só mostra
-"pronto" e só faz merge quando o head atual é esse SHA ou difere dele só no quadro. O
+"pronto" e só faz merge quando o head atual é esse SHA. O
 corpo do PR vai num arquivo em `/tmp`.
 
 **O título traz a raia e só as reservas CONCLUÍDAS.** A marca de concluída se
@@ -230,7 +231,7 @@ escreve **aqui**, depois da revisão final dentro do critério (passo 2), e nunc
 reserva da sua raia `[EM CURSO]` sem pergunta nem bloqueio aberto sobre o item:
 
 ```bash
-bash .claude/robo/checkpoint.sh <sel> fatias <r>
+bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> fatias <r>
 ```
 
 Só `FATIAS-OK k/k` (toda fatia com commit vivo `Reserva: #<r> fatia <k>`, em qualquer ponto da
@@ -242,7 +243,7 @@ Tem de imprimir o número da issue; sem isso, notifique, e a reserva fica fora d
 (amanhã o fechamento tenta de novo). Depois liste:
 
 ```bash
-bash .claude/robo/checkpoint.sh <sel> reservas
+bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> reservas
 ```
 
 Entram no título as da sua `<marca>` com `[CONCLUÍDA]` (sem `RESERVAS-OK` → caminho "sem
@@ -291,7 +292,7 @@ está no HEAD.
 
 ## 5. Merge — só com TUDO isto verdadeiro, conferido agora
 
-0. **Pausa.** `bash .claude/robo/checkpoint.sh <sel> pausa`. Qualquer saída diferente de
+0. **Pausa.** `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> pausa`. Qualquer saída diferente de
    `PAUSA-OK livre` → não funda: deixe o PR aberto, faça o "Salvar e sair" e siga a tabela do
    `/turno` passo 0.0 (notificar só no `PAUSADO-AGORA`).
 
@@ -313,19 +314,19 @@ está no HEAD.
    - [ ] Nenhuma issue `Robô: bloqueio —` aberta da sua raia (passo 2.7)
    - [ ] Os portões do passo 1.2 deram saída zero nesse SHA, e o 1.3 deu `FORA-OK 0` e `TESTES-OK 0`
 3. **Merge automático ligado?** Enquanto o dono não ligar, o robô para no PR verde. A chave mora
-   só no quadro da raia 1 e vale como está **na main**: é lá que o dono a troca.
+   só no quadro da raia 1, na plataforma, e vale como está **na `main` de lá**: é lá que o dono a
+   troca.
 
    ```bash
-   git fetch -q origin main && git grep -q '^Merge automático: LIGADO$' origin/main -- .claude/robo/QUADRO.md && echo ligado
+   git -C /home/user/oria-plataforma-agentes fetch -q origin main && git -C /home/user/oria-plataforma-agentes grep -q '^Merge automático: LIGADO$' origin/main -- .claude/robo/QUADRO.md && echo ligado
    ```
 
    - Sem `ligado` → não faça o merge.
      1. Escreva no `<quadro>` a linha `Aguardando aprovação do dono: PR #N`.
      2. Faça o "Salvar e sair".
      3. `PushNotification`: "Oria raia <N>: PR #N revisado (sem CRÍTICO/ALTO/MÉDIO, <b> BAIXO) e com CI verde no SHA
-        <7 primeiros de /tmp/robo-revisado>. Depois dele só o commit do quadro. Faça o merge
-        pelo app do GitHub." O "Salvar e sair" muda o head (o quadro); o aviso diz isso em vez
-        de chamar de "verde e revisado" um head que o CI ainda não viu.
+        <7 primeiros de /tmp/robo-revisado>. Faça o merge pelo app do GitHub." O "Salvar e sair"
+        não muda o head do PR: o quadro vive na plataforma.
      4. Encerre.
 
      O PR fica aberto. O turno seguinte não o fecha e não trabalha até o dono fazer o merge
@@ -358,14 +359,14 @@ rede ou ciclo 3 com achados:
    ```
 
 2. **Já houve `dia sem merge` ontem no `<quadro>`?** (a data de ontem:
-   `bash .claude/robo/checkpoint.sh - data "$(( $(cat /tmp/robo-inicio 2>/dev/null || date +%s) - 86400 ))"`, do início da
+   `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data "$(( $(cat /tmp/robo-inicio 2>/dev/null || date +%s) - 86400 ))"`, do início da
    sessão: a rede que passa da meia-noite veria "ontem" como o dia da própria rede) Então são dois dias seguidos: antes de
    seguir, abra (ou comente no aberto) `Robô: bloqueio — dois dias sem merge <marca>` com os dois
    motivos. A branch não pode crescer sem fundir: até o dono responder, o fechamento não funde
    (passo 2.7) e o Plan só continua a reserva em curso (`/turno` passo 1.1).
 3. Escreva no `<quadro>` `dia sem merge AAAA-MM-DD — <motivo>`, com a data de São Paulo **do
-   início da sessão**: `test -s /tmp/robo-inicio && bash .claude/robo/checkpoint.sh - data "$(cat /tmp/robo-inicio)"`.
-   Sem saída (container trocado, `/tmp` vazio) → use `bash .claude/robo/checkpoint.sh - data`; sem a
+   início da sessão**: `test -s /tmp/robo-inicio && bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data "$(cat /tmp/robo-inicio)"`.
+   Sem saída (container trocado, `/tmp` vazio) → use `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data`; sem a
    conferência, o arquivo vazio dava `1969-12-31` (medido). A rede da
    raia 2 para às 23:30; um atraso depois da meia-noite gravaria a data de amanhã, e a rede de
    amanhã encerraria calada achando o dia já fechado. O

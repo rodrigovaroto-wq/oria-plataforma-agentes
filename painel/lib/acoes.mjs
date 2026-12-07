@@ -31,7 +31,7 @@ export async function comandar(gh, { agente, texto }) {
 // Merge pedido pelo dono no painel. Confere AGORA, no head atual, a MESMA regra do selo da tela
 // (regras.mjs, que repete o passo 5.2 do fechamento-do-dia): jobs do CI pelo nome + Sonar, status
 // combinado, mergeable, veredito dos dois revisores na descrição, nenhum bloqueio aberto da raia,
-// head = o revisado (ou só o quadro depois dele) e a main sem commit novo desde o head.
+// head = o revisado (nada depois dele) e a main sem commit novo desde o head.
 // Funde com sha = head conferido: se alguém empurrar no meio, o GitHub recusa com 409.
 // Só PR de branch de trabalho de robô, vinda DESTE repositório: o repo é público, e um fork pode
 // abrir PR de uma branch com o mesmo nome (revisor, 03/12/2026).

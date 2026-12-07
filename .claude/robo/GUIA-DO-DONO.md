@@ -32,6 +32,11 @@ Na conta da raia 2:
 3. Para **cada** tarefa da tabela, crie uma nova:
    1. **Repositório: `rodrigovaroto-wq/Oria-Digital`.** Este é o passo que faltava. Se a tela
       não mostrar esse campo, pare e me mande um print: sem ele, a tarefa vai falhar de novo.
+      Se a tela deixar escolher mais de um repositório, escolha também
+      `rodrigovaroto-wq/oria-plataforma-agentes`: é onde moram o `/turno`, os scripts e os quadros do
+      robô, desde a separação de 07/12/2026. Se só deixar um, fica o Oria-Digital: o prompt manda a
+      sessão anexar e clonar a plataforma sozinha (`add_repo`). Nos dois casos o app Claude do
+      GitHub precisa ter acesso de escrita à plataforma, porque o robô grava o quadro lá.
    2. **Ambiente:** o que tem esse repositório. Na conta pessoal é o "Oria".
    3. **Horário:** o da tabela, no fuso de São Paulo, todos os dias.
    4. **Modelo:** Sonnet.

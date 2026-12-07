@@ -1,7 +1,7 @@
 // Cliente mínimo do GitHub. O token fica SÓ aqui, no servidor: o navegador nunca o vê. `fetch` é
 // injetável para os testes rodarem contra um GitHub falso, sem rede.
 
-import { REPO } from './config.mjs';
+import { REPO, REPO_QUADRO } from './config.mjs';
 
 export class ErroGitHub extends Error {
   constructor(caminho, status, corpo) {
@@ -40,15 +40,17 @@ export function criarGitHub({ token, fetch: f = globalThis.fetch, base = 'https:
     put: (c, b) => chamar('PUT', repo(c), b),
     // Lê um arquivo de texto de uma ref. 404 vira null (arquivo ou branch que não existe é dado,
     // não erro); qualquer outro erro sobe.
-    async arquivo(caminho, ref = 'main') {
+    async arquivo(caminho, ref = 'main', de = REPO) {
       try {
-        const j = await chamar('GET', repo(`contents/${caminho.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`));
+        const j = await chamar('GET', `repos/${de}/contents/${caminho.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`);
         return Buffer.from(j.content, 'base64').toString('utf8');
       } catch (e) {
         if (e.status === 404) return null;
         throw e;
       }
     },
+    // O quadro mora na plataforma, sempre na main dela.
+    quadro(caminho) { return this.arquivo(caminho, 'main', REPO_QUADRO); },
     // Issues e PRs abertos vêm paginados de 100 em 100: a 1ª versão das raias perdeu a branch do
     // robô por ler só a página 1 de 134 branches.
     async todas(c, max = 5) {

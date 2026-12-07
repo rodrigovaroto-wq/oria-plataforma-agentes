@@ -24,7 +24,7 @@ Opus e o CI de 5 a 7 min, e o PR do integrador ficava quase sempre para o dia se
 | Parada dura | 05:00 |
 | Laço do checkpoint até | 05:05 |
 
-**A parada dura é dura.** Confira `bash .claude/robo/checkpoint.sh - hora 05:00` antes de cada
+**A parada dura é dura.** Confira `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - hora 05:00` antes de cada
 item do passo 2 e antes de cada despacho de agente. `PASSOU` → vá para o "Salvar e sair" (passo
 4). Nunca escreva numa branch de raia depois das 05:00.
 
@@ -39,33 +39,33 @@ test "$(git rev-parse --is-shallow-repository)" = false || git fetch -q --unshal
 O clone é raso; sem a história inteira, o merge da main nas branches das raias morre com "no
 merge base" (ver o passo 0 do `/turno`).
 
-0. **Pausa.** `bash .claude/robo/checkpoint.sh integrador pausa` — a tabela do `/turno` passo 0.0.
+0. **Pausa.** `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh integrador pausa` — a tabela do `/turno` passo 0.0.
    Pausado → encerre (notifique só no `PAUSADO-AGORA`). Confira de novo antes de cada merge do
    passo 5.
-1. **Outro integrador vivo?** `bash .claude/robo/checkpoint.sh integrador batimento`. Menos de 15
+1. **Outro integrador vivo?** `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh integrador batimento`. Menos de 15
    min → notifique e encerre. `CHECKPOINT PAROU` → regra 4.
 2. **Raias vivas.** Para cada raia, o batimento:
 
    ```bash
-   bash .claude/robo/checkpoint.sh - batimento
-   bash .claude/robo/checkpoint.sh raia2 batimento
-   bash .claude/robo/checkpoint.sh raia3 batimento
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - batimento
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh raia2 batimento
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh raia3 batimento
    ```
 
    Menos de 15 min → a raia está **viva**: pule tudo dela (a branch, o PR, as reservas) e
    registre o motivo. `CHECKPOINT PAROU` numa delas conta como viva: erro não é "parada".
-3. **Branch do integrador.** `bash .claude/robo/checkpoint.sh integrador lista` e classifique como
+3. **Branch do integrador.** `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh integrador lista` e classifique como
    no `/turno` passo 0.2 (sem `LISTA-OK` → pare e notifique).
    - Uma ativa → `git fetch -q origin <ela> && git switch -C <ela> FETCH_HEAD`.
-   - Nenhuma → `git switch -C claude/robo-integrador-$(bash .claude/robo/checkpoint.sh - data) origin/main`.
+   - Nenhuma → `git switch -C claude/robo-integrador-$(bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data) origin/main`.
    - Mais de uma → defeito: pare e notifique.
 
    A branch continua de um dia para o outro até o PR dela entrar na main.
-4. `git push -u origin HEAD` (recusado → regra 3), `bash .claude/robo/checkpoint.sh <branch>
+4. `git push -u origin HEAD` (recusado → regra 3), `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch>
    restaurar` (`/turno` passo 0.4; um `RESTAURADO` aqui é a consolidação cortada do integrador
    anterior: termine-a no passo 3, sem o `classificar`, que é das raias — o integrador não tem
    reserva nem quadro) e o laço em segundo plano, com `run_in_background` e
-   `timeout: 7200000`: `bash .claude/robo/checkpoint.sh <branch> laco 05:05`. Ele precisa imprimir
+   `timeout: 7200000`: `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> laco 05:05`. Ele precisa imprimir
    `foto <sha>`. Religue-o como no `/turno` passo 0.5.
 
 ## 1. Atualizar os PRs das raias com a main
@@ -102,7 +102,7 @@ Reservas abertas (`Robô: trabalho —`, `/turno` passo 1.1), paginadas pelo scr
 raia já fundidos:
 
 ```bash
-bash .claude/robo/checkpoint.sh integrador reservas
+bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh integrador reservas
 gh api 'repos/rodrigovaroto-wq/Oria-Digital/pulls?state=closed&sort=updated&direction=desc&per_page=100' --jq '.[] | select(.merged_at) | select(.head.ref | startswith("claude/robo-")) | "\(.number) \(.merged_at) \(.title)"'
 ```
 
@@ -144,10 +144,10 @@ arquivos compartilhados, `/turno` passo 2). Quem os escreve é você.
    - Nada disso → pule para o passo 5.
 2. **As fontes, sem reler nada inteiro.** Para cada PR `#N`: o corpo
    (`gh api repos/rodrigovaroto-wq/Oria-Digital/pulls/<N> --jq .body`) e o resumo que a raia gravou
-   no quadro dela, lido do próprio merge (`merge_commit_sha` do PR):
+   no quadro dela, lido da `main` da plataforma (o quadro não vai mais no merge do PR):
 
    ```bash
-   git fetch -q origin main && git diff <merge_commit_sha>^1 <merge_commit_sha> -- .claude/robo/QUADRO.md .claude/robo/raias/
+   git -C /home/user/oria-plataforma-agentes fetch -q origin main && git -C /home/user/oria-plataforma-agentes show origin/main:<quadro da raia>
    ```
 
 3. Atualize a branch com a main (`/fechamento-do-dia` passo 1, primeiro bloco).
@@ -173,7 +173,7 @@ Siga `.claude/commands/fechamento-do-dia.md` com estas diferenças:
   no comentário de fechamento (`[robô] …`), não em quadro.
 
 **Salvar e sair do integrador:** `TaskStop` do laço; árvore limpa (commit + push, ou descarte);
-`bash .claude/robo/checkpoint.sh <branch> uma`; remoto igual ao HEAD (`/turno` passo 4.2.5).
+`bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> uma`; remoto igual ao HEAD (`/turno` passo 4.2.5).
 Parou na parada dura com consolidação sem PR, ou com o PR sem revisão concluída? Diga isso na
 notificação do passo 6: "integrador parou às 05:00 — consolidação de #a #b sem PR".
 
@@ -184,7 +184,7 @@ Antes de cada item, confira a parada dura.
 **A chave:**
 
 ```bash
-git fetch -q origin main && git grep -q '^Merge automático: LIGADO$' origin/main -- .claude/robo/QUADRO.md && echo ligado
+git -C /home/user/oria-plataforma-agentes fetch -q origin main && git -C /home/user/oria-plataforma-agentes grep -q '^Merge automático: LIGADO$' origin/main -- .claude/robo/QUADRO.md && echo ligado
 ```
 
 **Com `ligado`** — um PR de cada vez, os de raia em ordem de número e o do integrador por último:
@@ -193,7 +193,7 @@ git fetch -q origin main && git grep -q '^Merge automático: LIGADO$' origin/mai
    `/fechamento-do-dia` passo 2.5 (nenhum CRÍTICO, ALTO ou MÉDIO; no máximo 2 BAIXO) **sobre
    esse SHA**, despachados por você agora se a última revisão foi de outro SHA (o texto do PR
    não prova que a revisão rodou); nenhuma issue `Robô: bloqueio —` aberta da raia do PR
-   (`bash .claude/robo/checkpoint.sh integrador perguntas`, paginado; sem `PERGUNTAS-OK` → nenhum
+   (`bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh integrador perguntas`, paginado; sem `PERGUNTAS-OK` → nenhum
    merge);
    `mergeable` diferente de `false`.
 2. Cumpre → o merge numa chamada só, com `sha=<head conferido>` (`/fechamento-do-dia` passo 5.4).
@@ -207,9 +207,8 @@ trazido conflito resolvido por você. Se der tempo até 05:00, despache os dois 
 (`/fechamento-do-dia` passo 2.2) sobre o head novo de cada um. Depois, **uma única**
 `PushNotification`, em duas listas:
 - **prontos**: CI verde no head atual, nenhuma issue de bloqueio da raia (modo `perguntas`), e o
-  head atual revisado dentro do critério (nenhum MÉDIO+, no máximo 2 BAIXO) — por você, se o mudou; pela raia, se não o mudou e o que
-  veio depois do SHA revisado é só o commit do quadro
-  (`git diff --name-only <revisado> <head>` só com `<quadro>`);
+  head atual revisado dentro do critério (nenhum MÉDIO+, no máximo 2 BAIXO) — por você, se o mudou; pela raia, se não o mudou e o head
+  é o SHA revisado;
 - **atualizados e não revisados**: os que você mudou e não conseguiu revisar a tempo. Não são
   "prontos": o dono decide se espera o próximo fechamento da raia.
 
@@ -220,8 +219,7 @@ Ex.: "Oria integrador: prontos: #350 (integrador). Atualizados com a main, head 
 (com ou sem `ligado`): acrescente ao fim da descrição as duas linhas `ACHADOS: …` literais dos
 revisores e uma linha `Revisado: <SHA completo do head revisado>`, num arquivo em `/tmp` e
 `gh api -X PATCH repos/rodrigovaroto-wq/Oria-Digital/pulls/<N> -F body=@/tmp/<arquivo>`. O painel do
-dono só mostra "pronto" e só faz merge quando a última linha `Revisado:` é o head (ou só o quadro
-mudou depois dela) e lê o veredito das duas últimas linhas `ACHADOS:`. Sem esse registro, a sua
+dono só mostra "pronto" e só faz merge quando a última linha `Revisado:` é o head e lê o veredito das duas últimas linhas `ACHADOS:`. Sem esse registro, a sua
 revisão não conta para ele: você notifica "prontos" e o painel diz "precisa de nova revisão".
 Edição recusada → diga isso na notificação, junto do PR.
 

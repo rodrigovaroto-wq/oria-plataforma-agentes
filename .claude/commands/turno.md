@@ -13,6 +13,33 @@ lá — não a reescreva aqui em comandos soltos. -->
 
 Turno: **$ARGUMENTS**
 
+## Dois repositórios — leia antes de tudo
+
+O robô vive em um repositório e trabalha em outro:
+
+- **A plataforma** (`rodrigovaroto-wq/oria-plataforma-agentes`, clonada em
+  `/home/user/oria-plataforma-agentes`) é onde moram este comando, o `fechamento-do-dia`, o
+  `integrador`, o `relatorio-semanal`, o `.claude/robo/` inteiro (scripts, prompts) e **os
+  quadros**. Todo caminho `.claude/robo/…` e esses quatro comandos, neste arquivo, é **relativo à
+  plataforma**.
+- **O alvo** (`rodrigovaroto-wq/Oria-Digital`, o diretório de trabalho da sessão) é onde ficam o
+  código, as branches `claude/robo-*`, as issues, os PRs, o `ESTADO.md`, o plano e os comandos do
+  projeto (`autopilot`, `rodada`, `revisar`, `fechar`). Todo `git`, `gh` e commit de fatia vale
+  para ele.
+
+Se a plataforma não estiver na sessão: `add_repo` (acesso `push`) e clone com
+`git clone https://github.com/rodrigovaroto-wq/oria-plataforma-agentes /home/user/oria-plataforma-agentes`.
+Com ela na sessão, ou recém-clonada, **atualize antes de ler qualquer quadro**:
+`git -C /home/user/oria-plataforma-agentes pull -q --ff-only origin main`. Sem ela o robô não tem quadro:
+`PushNotification` "Oria: plataforma do robô indisponível — robô parado" e encerre.
+
+**O quadro tem commit próprio.** Edite os arquivos de quadro **na plataforma**
+(`/home/user/oria-plataforma-agentes/<quadro>`) e grave com
+`bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> quadro "<mensagem>"`.
+O modo commita só quadros, recusa a linha `Merge automático:` (só o dono muda) e empurra para a
+`main` da plataforma. Nunca use `git` direto lá. Escrever o quadro não faz parte da fatia e não
+vai na branch de trabalho do alvo.
+
 Você é o robô do Oria Digital. Ninguém está olhando a tela. O dono só entra quando você precisa
 de uma resposta dele. **Não pare para perguntar nada no chat**: siga o passo 3.
 
@@ -75,17 +102,17 @@ morre 20 min antes do B: se o A for cortado, o B vê um batimento de 20 min ou m
      2. `PushNotification`: "Oria: branch do robô escrita por outra sessão — turno <arg> parou";
      3. encerre, sem fetch, merge ou rebase.
    - **Outra falha (rede):** o commit está só aqui.
-     1. Tire uma foto: `bash .claude/robo/checkpoint.sh <branch> uma`. Ela leva o commit
+     1. Tire uma foto: `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> uma`. Ela leva o commit
         junto.
      2. Faça o "Salvar e sair" (passo 4.2).
      3. Notifique.
 4. **Saída que começa com `CHECKPOINT PAROU`** é defeito. Leia o motivo, notifique e faça o
    "Salvar e sair". Não improvise em volta.
 5. **Data e hora são de São Paulo, e saem do script.** A máquina está em UTC.
-   - A hora, e se uma hora-limite já passou: `bash .claude/robo/checkpoint.sh - hora <HH:MM>`.
+   - A hora, e se uma hora-limite já passou: `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - hora <HH:MM>`.
      Ele responde `PASSOU` ou `FALTAM n min`. Nunca use `date` puro para comparar com horário:
      às 12:51 de São Paulo ele dá 15:51.
-   - A data: `bash .claude/robo/checkpoint.sh - data`. Nunca use `date +%F` puro: às 21:30 de
+   - A data: `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data`. Nunca use `date +%F` puro: às 21:30 de
      São Paulo já é o dia seguinte em UTC, e a rede gravava "dia sem merge" com a data de amanhã.
      O script usa o fuso `America/Sao_Paulo`, e não "−3 fixo": se o horário de verão voltar, as
      tarefas agendadas mudam de hora sozinhas, e as contas do script acompanham.
@@ -109,7 +136,7 @@ robô parado em 02/12 sem ninguém saber.
 0. **O dono mandou parar?**
 
    ```bash
-   bash .claude/robo/checkpoint.sh <sel> pausa
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> pausa
    ```
 
    | Saída | Faça |
@@ -127,7 +154,7 @@ robô parado em 02/12 sem ninguém saber.
    raia**. O script lê só o espelho da sua raia; outra raia viva não aparece aqui, e é normal:
 
    ```bash
-   bash .claude/robo/checkpoint.sh <sel> batimento
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> batimento
    ```
 
    | Saída | Faça |
@@ -143,7 +170,7 @@ robô parado em 02/12 sem ninguém saber.
    porque a de branches é paginada e escondia a do robô.
 
    ```bash
-   bash .claude/robo/checkpoint.sh <sel> lista
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> lista
    ```
 
    O script imprime as branches e termina com `LISTA-OK`. Sem `LISTA-OK` (falha do `gh`), pare
@@ -166,12 +193,11 @@ robô parado em 02/12 sem ninguém saber.
    Decida assim:
    - Uma ativa → `git fetch -q origin <ela> && git switch -C <ela> FETCH_HEAD`.
    - Nenhuma ativa → crie a da sua raia, com a data de hoje:
-     - raia 1: `git switch -C claude/robo-$(bash .claude/robo/checkpoint.sh - data) origin/main`;
-     - raia 2: `git switch -C claude/robo-2-$(bash .claude/robo/checkpoint.sh - data) origin/main`;
-     - raia 3: `git switch -C claude/robo-3-$(bash .claude/robo/checkpoint.sh - data) origin/main`.
+     - raia 1: `git switch -C claude/robo-$(bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data) origin/main`;
+     - raia 2: `git switch -C claude/robo-2-$(bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data) origin/main`;
+     - raia 3: `git switch -C claude/robo-3-$(bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data) origin/main`.
 
-     Branch nova começa com a seção "Resumo desta branch" do `<quadro>` vazia: o que estava lá
-     já entrou na main com o PR anterior.
+     Branch nova não leva quadro nenhum: ele vive na plataforma e já está gravado na `main` de lá.
    - Mais de uma → é defeito do próprio robô. Pare e notifique.
 
    A branch continua de um dia para o outro até ser integrada; a data no nome é a da criação.
@@ -181,14 +207,14 @@ robô parado em 02/12 sem ninguém saber.
 4. **Restaure o que o turno anterior deixou:**
 
    ```bash
-   bash .claude/robo/checkpoint.sh <branch> restaurar
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> restaurar
    ```
 
    | Saída | Faça |
    |---|---|
    | `SEM-FOTO`, `IGNORADA` ou `NADA-A-RESTAURAR` | Siga |
    | `AVANCEI` | Havia commits que não subiram. `git push`, e siga |
-   | `RESTAURADO` | O turno anterior foi cortado no meio de uma fatia, e ela está na árvore. Anote "cortado" na calibração. **Não termine nem commite antes do passo 0.7**: o dono pode ter cancelado o item dela de noite, e "parar e manter" não manda à main uma fatia feita depois da ordem de parar (revisor, rodada 1 dos ajustes). Depois do 0.7, classifique a fatia com `bash .claude/robo/checkpoint.sh <branch> classificar` (ele compara os arquivos dela com as reservas da raia; o "Próximo passo exato" não serve, porque um turno cortado nunca o escreveu, e a comparação em prosa errava os arquivos isentos). `CANCELADA #r` (vale também para cancelamento de um turno anterior: um corte entre o 0.7 e o descarte não pode fazer a fatia voltar como trabalho) → descarte só a fatia, sem levar junto quadro e Fila: primeiro `git commit -m "chore(robo): quadro antes do descarte" -- <quadro>`, acrescentando `.claude/robo/QUADRO.md` se ele aparece no `git status --porcelain` (a foto restaurada pode trazer uma linha da Fila escrita pelo turno cortado), e só então `git reset -q --hard HEAD && git clean -fdq`. O reset puro apagava as decisões do dono registradas em "Respondidas" e a marca "cortado" da calibração, com as issues já fechadas (revisor, rodada 3 dos ajustes; reproduzido). `ITEM #r` → termine-a e commite: com `Reserva: #r fatia k` se a reserva está `[EM CURSO]`; com `Reserva: #r correção` se está `[CONCLUÍDA]` (a correção de CI depois do fechamento), sem mexer no estado dela. `FORA <arq>` → o fluxo FORA do passo 2. `AMBIGUA` (arquivo em duas reservas vivas, reserva descartada mais nova que a viva, ou arquivos de mais de um item, inclusive de um cancelado) → não descarte nem commite: o robô não adivinha de que item é a fatia. Abra `Robô: bloqueio — fatia restaurada ambígua <marca>` (ou comente no que já estiver aberto) com a linha do `classificar`, os arquivos e as alternativas: (A) descartar a fatia; (B) commitar como fatia da reserva #r que o dono indicar; e faça o "Salvar e sair" (a fatia segue na foto). O 0.7 do turno seguinte lê a resposta e a executa antes do 0.4 tentar de novo. `SO-ISENTOS` → commite com o quadro. Sem `CLASSIFICAR-OK` → regra 4, sem descartar nada |
+   | `RESTAURADO` | O turno anterior foi cortado no meio de uma fatia, e ela está na árvore. Anote "cortado" na calibração. **Não termine nem commite antes do passo 0.7**: o dono pode ter cancelado o item dela de noite, e "parar e manter" não manda à main uma fatia feita depois da ordem de parar (revisor, rodada 1 dos ajustes). Depois do 0.7, classifique a fatia com `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> classificar` (ele compara os arquivos dela com as reservas da raia; o "Próximo passo exato" não serve, porque um turno cortado nunca o escreveu, e a comparação em prosa errava os arquivos isentos). `CANCELADA #r` (vale também para cancelamento de um turno anterior: um corte entre o 0.7 e o descarte não pode fazer a fatia voltar como trabalho) → descarte só a fatia, sem levar junto quadro e Fila: primeiro `git commit -m "chore(robo): quadro antes do descarte" -- <quadro>`, acrescentando `.claude/robo/QUADRO.md` se ele aparece no `git status --porcelain` (a foto restaurada pode trazer uma linha da Fila escrita pelo turno cortado), e só então `git reset -q --hard HEAD && git clean -fdq`. O reset puro apagava as decisões do dono registradas em "Respondidas" e a marca "cortado" da calibração, com as issues já fechadas (revisor, rodada 3 dos ajustes; reproduzido). `ITEM #r` → termine-a e commite: com `Reserva: #r fatia k` se a reserva está `[EM CURSO]`; com `Reserva: #r correção` se está `[CONCLUÍDA]` (a correção de CI depois do fechamento), sem mexer no estado dela. `FORA <arq>` → o fluxo FORA do passo 2. `AMBIGUA` (arquivo em duas reservas vivas, reserva descartada mais nova que a viva, ou arquivos de mais de um item, inclusive de um cancelado) → não descarte nem commite: o robô não adivinha de que item é a fatia. Abra `Robô: bloqueio — fatia restaurada ambígua <marca>` (ou comente no que já estiver aberto) com a linha do `classificar`, os arquivos e as alternativas: (A) descartar a fatia; (B) commitar como fatia da reserva #r que o dono indicar; e faça o "Salvar e sair" (a fatia segue na foto). O 0.7 do turno seguinte lê a resposta e a executa antes do 0.4 tentar de novo. `SO-ISENTOS` → commite com o quadro. Sem `CLASSIFICAR-OK` → regra 4, sem descartar nada |
    | `CHECKPOINT PAROU` | Regra 4 |
 
    As perguntas abertas não se perdem num descarte, porque elas moram no GitHub (passo 0.7).
@@ -196,7 +222,7 @@ robô parado em 02/12 sem ninguém saber.
    `timeout: 7200000`**. Sem o timeout, o harness o mata em 30 min.
 
    ```bash
-   bash .claude/robo/checkpoint.sh <branch> laco <HH:MM>
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> laco <HH:MM>
    ```
 
    `<HH:MM>` é a hora-limite do laço da sua raia: a coluna "Laço do A" ou "Laço do B" da
@@ -235,7 +261,7 @@ robô parado em 02/12 sem ninguém saber.
    As reservas (`Robô: trabalho —`, passo 1.2) não são perguntas e ficam de fora:
 
    ```bash
-   bash .claude/robo/checkpoint.sh <sel> perguntas
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> perguntas
    ```
 
    Ele pagina a API e termina com `PERGUNTAS-OK <n>`. Sem essa linha → pare e notifique: uma
@@ -275,7 +301,7 @@ robô parado em 02/12 sem ninguém saber.
      zero na main, e o integrador o consolidaria como feito (revisor, verificação final).
      **Bloqueio "fatia restaurada ambígua" respondido?** Execute a resposta aqui, **antes**
      de fechar a issue e com a fatia restaurada na árvore (o 0.4 já rodou): (A) descartar →
-     o descarte da linha `RESTAURADO` do 0.4 (commite o quadro antes do reset); (B) atribuir a
+     o descarte da linha `RESTAURADO` do 0.4 (grave o quadro antes do reset, com o modo `quadro`); (B) atribuir a
      `#r` → commite com a última linha `Reserva: #r parcial` (nunca `fatia k`: a fatia foi
      cortada no meio e não está feita; o `fatias` segue mostrando `FALTA`, e o Plan a termina).
      Se a `#r` indicada está `[DESCARTADA` (item cancelado: "parar e manter" não manda à main
@@ -307,7 +333,7 @@ robô parado em 02/12 sem ninguém saber.
    `Robô: trabalho — <item> [raia N]`:
 
    ```bash
-   bash .claude/robo/checkpoint.sh <sel> reservas
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> reservas
    ```
 
    Ele pagina a API (o endpoint mistura PRs e vem do mais novo ao mais antigo), imprime cada
@@ -326,19 +352,19 @@ robô parado em 02/12 sem ninguém saber.
      fases e portões até o G1 (§2 a §5) e o "Andamento" (§12). O alvo do robô é o **MVP = os
      portões G0 e G1** (decisão do dono, 03/12/2026), na ordem da §0. A linha "Próximos 2 passos"
      pode estar velha: a situação de cada item é a do Andamento e da coluna "Situação";
-   - a saída de `bash .claude/robo/checkpoint.sh <sel> fila` (os itens da Fila que uma raia escreveu e
+   - a saída de `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> fila` (os itens da Fila que uma raia escreveu e
      ainda esperam o dono; sem `FILA-OK` → pare e notifique);
-   - a saída de `bash .claude/robo/checkpoint.sh <sel> ocupados` (arquivos das sessões do dono:
+   - a saída de `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> ocupados` (arquivos das sessões do dono:
      PR aberto ou branch empurrada nas últimas 48 h; sem `OCUPADOS-OK` → pare e notifique);
    - se o `<quadro>` tem `dia sem merge` com a data de hoje (`checkpoint.sh - data`) ou de ontem
-     (`bash .claude/robo/checkpoint.sh - data "$(( $(date +%s) - 86400 ))"`);
+     (`bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - data "$(( $(date +%s) - 86400 ))"`);
    - a regra de `Arquitetura do Sistema/5 Prompts/03-onda-paralela.md` §1 e §2, colada.
 
    Peça:
    - **reserva aberta da sua raia `[EM CURSO]` (passo 1.6), SEM `Robô: bloqueio —` aberto
      sobre ela e SEM pergunta aberta (`Robô:` de qualquer tipo) cuja seção "Bloqueia" cite o
      item?** Continue nela: o mesmo item, as fatias que
-     `bash .claude/robo/checkpoint.sh <sel> fatias <r>` mostra como `FALTA` (sem
+     `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> fatias <r>` mostra como `FALTA` (sem
      `FATIAS-OK` → pare e notifique) e a lista de arquivos dela. `[DESCARTADA]` não se continua. Item com bloqueio ou pergunta aberta está bloqueado
      como qualquer outro: a reserva fica aberta (os arquivos seguem dele) e o Plan escolhe
      outro. Uma pergunta comum que bloqueia a próxima fatia também conta: sem isso, o robô
@@ -419,7 +445,7 @@ robô parado em 02/12 sem ninguém saber.
 4. **Duas raias reservaram ao mesmo tempo?** Confira a sua contra as mais antigas:
 
    ```bash
-   bash .claude/robo/checkpoint.sh <sel> colisao <número da sua reserva>
+   bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> colisao <número da sua reserva>
    ```
 
    - `COLISAO-OK 0` → siga para o passo 2.
@@ -487,11 +513,11 @@ Siga `.claude/commands/autopilot.md` **etapas 0 a 4**, com quatro diferenças:
 - **Antes de cada commit de fatia, confira a reserva:**
 
   ```bash
-  bash .claude/robo/checkpoint.sh <branch> fora
+  bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> fora
   ```
 
-  - `FORA-OK 0` → confira também `bash .claude/robo/checkpoint.sh <sel> pausa` (`PAUSADO…` →
-    "Salvar e sair", com a fatia na foto) e `bash .claude/robo/checkpoint.sh <branch> testes`.
+  - `FORA-OK 0` → confira também `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> pausa` (`PAUSADO…` →
+    "Salvar e sair", com a fatia na foto) e `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> testes`.
     `TESTES-OK 0` → commite. `TESTES-OK n` com n > 0 → a fatia tirou assert, apagou teste ou
     pôs skip/only/todo: não commite; refaça a fatia sem isso. Se o item **exige** mudar o teste
     assim, é decisão do dono: abra `Robô: bloqueio — <item> muda teste <marca>` com as linhas
@@ -500,7 +526,7 @@ Siga `.claude/commands/autopilot.md` **etapas 0 a 4**, com quatro diferenças:
   - `FORA-OK n` com n > 0 → a fatia tocou arquivo fora da lista reservada (as linhas `FORA`
     dizem quais). **Pare o item**, sem commitar a fatia:
     1. Já existe `Robô: bloqueio —` aberta para este item e esta raia
-       (`bash .claude/robo/checkpoint.sh <sel> perguntas`)? Comente nela
+       (`bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> perguntas`)? Comente nela
        `[robô] tocou de novo: <linhas FORA>` em vez de abrir outra. Senão, abra a pergunta
        `Robô: bloqueio — <item> tocou arquivo fora da reserva <marca>` (passo 3), com o número
        da reserva (`#<r>`), as linhas `FORA` e as alternativas: ampliar a reserva (se o arquivo não estiver reservado por
@@ -509,7 +535,7 @@ Siga `.claude/commands/autopilot.md` **etapas 0 a 4**, com quatro diferenças:
        que guardou
        (`gh api repos/rodrigovaroto-wq/Oria-Digital/issues/<r> --jq .body > /tmp/robo-reserva-antes.md && test -s /tmp/robo-reserva-antes.md`;
        sem isso, não edite nada: o arquivo vazio devolveria um corpo vazio),
-       edite a seção "Arquivos" e rode `bash .claude/robo/checkpoint.sh <sel> colisao <r> todas`
+       edite a seção "Arquivos" e rode `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> colisao <r> todas`
        (o caminho novo se compara também com as reservas mais novas). `COLISAO-OK 0` → feito.
        Qualquer outra saída → **devolva o corpo guardado**
        (`gh api -X PATCH repos/rodrigovaroto-wq/Oria-Digital/issues/<r> -F body=@- < /tmp/robo-reserva-antes.md`)
@@ -519,7 +545,7 @@ Siga `.claude/commands/autopilot.md` **etapas 0 a 4**, com quatro diferenças:
        restauraria e abriria o mesmo bloqueio todo dia:
 
        ```bash
-       bash .claude/robo/checkpoint.sh <branch> guardar <número da issue de bloqueio>
+       bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> guardar <número da issue de bloqueio>
        ```
 
        Só depois de `GUARDADA em claude/robo-salvo-bloqueio-<n>`: comente o nome dessa branch
@@ -633,7 +659,7 @@ echo $(( ($(date +%s) - $(cat /tmp/robo-inicio)) / 60 ))
    - **Turno A: nenhum despacho de agente (revisor, Plan) começa depois do "Último despacho do
      A" da sua raia** (raia 1: 11:30). Um despacho longo passa por cima da hora-limite, que só é
      conferida entre os passos.
-   - **Para conferir a hora-limite:** `bash .claude/robo/checkpoint.sh - hora <HH:MM>` (regra 5).
+   - **Para conferir a hora-limite:** `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh - hora <HH:MM>` (regra 5).
    - O laço do A morre 20 min antes do B (raia 1: 12:30 e 12:50). Se o A for cortado, o B vê
      um batimento de 20 min ou mais e entra. Se o A ainda estiver salvando, a foto `uma` dele é
      recente, e o B espera (passo 0.1) antes de desistir.
@@ -647,16 +673,17 @@ echo $(( ($(date +%s) - $(cat /tmp/robo-inicio)) / 60 ))
       - "Próximo passo exato": comando, arquivo ou linha, nunca "continuar". Se a fatia ficou
         aberta, diga qual é e que ela está na foto;
       - uma linha de calibração: data, turno, minutos, fatias fechadas, cortado (s/n).
-   3. Commite **só os quadros** (o caminho depois do `--` limita o commit a eles, mesmo com
-      arquivos da fatia preparados) e faça push. Raia 1: `<quadro>` é `.claude/robo/QUADRO.md`.
-      Raias 2 e 3: acrescente `.claude/robo/QUADRO.md` depois do `--` só se você escreveu na
-      "Fila do dono" e ainda não commitou:
+   3. Grave os quadros (o modo `quadro` commita só quadro e recusa o resto), com `<sel>` da sua
+      raia. Raias 2 e 3 também gravam o `.claude/robo/QUADRO.md` compartilhado se escreveram na
+      "Fila do dono" — é o mesmo comando, ele leva os dois:
 
       ```bash
-      git commit -m "chore(robo): quadro do turno <arg> de <data>" -- <quadro> && git push
+      bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <sel> quadro "chore(robo): quadro do turno <arg> de <data>"
       ```
 
-   4. A última foto, já com o QUADRO commitado como pai: `bash .claude/robo/checkpoint.sh <branch> uma`.
+      Precisa imprimir `QUADRO-OK`. `FORA` ou exit diferente de 0 é defeito: leia o motivo e
+      notifique.
+   4. A última foto, do alvo: `bash /home/user/oria-plataforma-agentes/.claude/robo/checkpoint.sh <branch> uma`.
       Ela precisa imprimir `foto <sha>`.
    5. Confirme que o remoto tem o seu HEAD:
 
@@ -669,7 +696,7 @@ echo $(( ($(date +%s) - $(cat /tmp/robo-inicio)) / 60 ))
    batimento.
    1. Feche a fatia aberta (commit + push) ou descarte-a
       (`git reset -q --hard HEAD && git clean -fdq`).
-   2. Atualize o `<quadro>` e commite só ele, como no item 2.3.
+   2. Atualize o `<quadro>` e grave-o com o modo `quadro`, como no item 2.3.
    3. Siga `.claude/commands/fechamento-do-dia.md` nesta mesma sessão, com o argumento da sua
       raia (`1`, `2` ou `3`).
 
