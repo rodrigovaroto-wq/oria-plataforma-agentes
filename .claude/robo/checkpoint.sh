@@ -17,6 +17,12 @@
 #   bash .claude/robo/checkpoint.sh <raia>   reservas    as reservas abertas de todas as raias (paginadas)
 #   bash .claude/robo/checkpoint.sh <raia>   fatias N    quais fatias da reserva #N têm commit vivo (Reserva: #N fatia K)
 #   bash .claude/robo/checkpoint.sh <branch> guardar N   a fatia parada por FORA vai para claude/robo-salvo-bloqueio-N
+#   bash .claude/robo/checkpoint.sh -        data [seg]  a data de SP agora, ou do instante dado (AAAA-MM-DD)
+#   bash .claude/robo/checkpoint.sh <raia>   pausa       o dono mandou parar? (issue "Robô: PARAR"; 2 reverts em 7 dias pausam sozinho)
+#   bash .claude/robo/checkpoint.sh <raia>   fila        itens pendentes da Fila do dono (main) escritos por uma raia
+#   bash .claude/robo/checkpoint.sh <branch> testes      a branch tirou assert ou pôs skip/only/todo em teste?
+#   bash .claude/robo/checkpoint.sh <raia>   ocupados    arquivos das sessões do dono (PR aberto, branch das últimas 48 h)
+#   bash .claude/robo/checkpoint.sh <raia>   relatorio   os números da semana para a revisão do dono (sexta)
 #
 # POR QUE RAIAS (decisão do dono, 02/12/2026). Três contas trabalham ao mesmo tempo no mesmo plano.
 # Cada raia tem a própria branch e o próprio espelho; a raia vem do NOME da branch, então um
@@ -73,6 +79,12 @@ set -u
 alvo="${1:?informe a branch (ou o seletor da raia: - | raia2 | raia3 | integrador)}"
 modo="${2:?informe o modo: laco | uma | batimento | restaurar | hora | lista | fora | colisao}"
 repo=rodrigovaroto-wq/Oria-Digital
+# O login do dono. O robô abre issue e comenta com ele, e o repositório é PÚBLICO (conferido em
+# 03/12/2026): qualquer pessoa abre issue. Sem este filtro, uma issue "Robô: trabalho — X [raia 1]"
+# de um estranho, sem lista de arquivos, colidia com tudo e deixava a raia sem item todo dia; com
+# "## Descartada" no corpo, cancelava o item X para sempre; um "Robô: bloqueio —" sem marca parava
+# o merge de todas as raias; e o corpo inteiro ia para o prompt do Plan.
+dono=rodrigovaroto-wq
 data_re='[0-9]{4}-[0-9]{2}-[0-9]{2}'
 
 parou() { echo "CHECKPOINT PAROU: $1" >&2; exit "$2"; }
@@ -102,7 +114,7 @@ case "$raia" in
      quadro=-; marca='[integrador]' ;;
 esac
 case "$modo" in
-  uma|laco|restaurar|fora|guardar|classificar)
+  uma|laco|restaurar|fora|guardar|classificar|testes)
     [ "$branch" != - ] || parou "o modo $modo precisa da branch de trabalho, não do seletor '$alvo'" 2 ;;
 esac
 
@@ -117,10 +129,15 @@ duracao="${ROBO_DURACAO_SEG:-6300}"
 # HOJE, e o turno lia FALTAM 1400 min — a rede da raia 2 (parada 23:30) seguiria revisando e
 # fundindo (revisor, ciclo 1 das raias). Nenhuma sessão dura 12 h: limite mais de 12 h à frente é
 # o de ontem, e já passou. ROBO_AGORA (segundos) só existe para o teste.
+# O fuso é o de São Paulo pelo tzdata (America/Sao_Paulo), não "−3 fixo": se o horário de verão
+# voltar, as tarefas agendadas (CRON_TZ=America/Sao_Paulo) mudam de hora sozinhas, e um −3 fixo
+# deixaria todas as horas-limite uma hora erradas, sem erro nenhum. O `TZ=` mora aqui dentro porque
+# a allowlist não aceita `TZ=... date` na linha de comando do turno.
+sp() { TZ=America/Sao_Paulo date "$@"; }
 limite_de() {
   local agora l
   agora="${ROBO_AGORA:-$(date +%s)}"
-  l=$(date -d "$(date -d "@$((agora - 10800))" -u +%F) $1 -0300" +%s) || return 1
+  l=$(sp -d "$(sp -d "@$agora" +%F) $1" +%s) || return 1
   [ $((l - agora)) -gt 43200 ] && l=$((l - 86400))
   echo "$l"
 }
@@ -131,6 +148,30 @@ agora() { echo "${ROBO_AGORA:-$(date +%s)}"; }
 compartilhado() {
   case "$1" in
     ESTADO.md|HANDOFF.md|"Business Plan/06_execucao/PLANO_DE_EXECUCAO.md"|.claude/conhecimento/grafo.jsonl) return 0 ;;
+  esac
+  return 1
+}
+
+# Caminhos que o robô NUNCA muda, nem reservados (decisão do dono, 03/12/2026): as regras dele
+# (`.claude/robo/`, menos os quadros; `.claude/commands/`, `.claude/agents/`, `.claude/hooks/`,
+# `.claude/settings*.json`), os portões que o julgam (`.claude/conhecimento/` menos as fichas e o
+# grafo regerado — o `cobertura.json` é o piso do `conferir.mjs`; `.claude/verificar-*.mjs`; o
+# `.claude/COMANDOS-CANONICOS.md`, espelho do CI), o CI (`.github/`), o `CLAUDE.md`, o painel do
+# dono (`painel/`, que faz merge com o token dele), a configuração de deploy do portal, a ficha da
+# regra do próprio robô (`fichas/robo-*`), o Sonar e o eslint, e todo CLAUDE.md. Por quê: o
+# robô funde sozinho; mudando a própria regra ou o portão, ele desligaria a trava que o julga, e o
+# merge seguinte passaria com ela desligada. Mudança aqui vira bloqueio, e o dono decide.
+proibido() {
+  case "$1" in
+    .claude/robo/QUADRO.md|.claude/robo/raias/*/QUADRO.md) return 1 ;;
+    .claude/conhecimento/fichas/robo-*) return 0 ;;
+    .claude/conhecimento/grafo.jsonl|.claude/conhecimento/fichas/*) return 1 ;;
+    .claude/robo/*|.claude/commands/*|.claude/agents/*|.claude/hooks/*|.claude/settings.json|.claude/settings.local.json) return 0 ;;
+    .claude/conhecimento/*|.claude/verificar-*|.claude/COMANDOS-CANONICOS.md) return 0 ;;
+    .github/*|CLAUDE.md|painel/*|portal/vercel.json) return 0 ;;
+    # O que julga o PR (Sonar e eslint são condição de merge) e o que o Claude Code carrega como
+    # instrução em toda sessão (revisores, 03/12/2026: `sonar.exclusions=**` passava com FORA-OK).
+    .sonarcloud.properties|portal/eslint.config.mjs|portal/tsconfig.json|*/CLAUDE.md|CLAUDE.local.md|*/CLAUDE.local.md|.claude/skills/*|.mcp.json) return 0 ;;
   esac
   return 1
 }
@@ -185,6 +226,54 @@ descartada_a_caminho() {
   return 1
 }
 
+# Os arquivos que as SESSÕES DO DONO estão mudando: os de todo PR aberto deste repositório e os de
+# toda branch que não é do robô com commit nas últimas 48 h, cada um contra o merge-base com a main.
+# Uma linha "<caminho>\t<branch>". Por quê (decisão do dono, 03/12/2026): o dono trabalha no mesmo
+# repositório com a mesma conta; a reserva só conhecia branches do robô, e um PR dele aberto (o
+# #319, por exemplo, em FASE_A_FONTES_PUBLICAS.md) podia ser reescrito pelo robô sem ninguém saber.
+# Arquivo de regime próprio (compartilhado, acréscimo, quadros, grafo) não conta. Erro → exit 1:
+# quem chama para (erro não é "ninguém mexendo").
+ocupados_lista() {
+  local prs corte recentes r f l
+  git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' || return 1
+  # TODAS as páginas: ler só a 1ª deixava os PRs do dono na 2ª quando 100 forks a enchiam, e parar
+  # com 100 deixava um estranho parar o robô abrindo 100 PRs (revisores de segurança, ciclos 1 e 2).
+  prs="$(gh api "repos/$repo/pulls?state=open&per_page=100" --paginate --jq '.[] | select(.head.repo.full_name == "'"$repo"'") | .head.ref')" || return 1
+  corte=$(( $(agora) - 48 * 3600 ))
+  recentes="$(git for-each-ref --format='%(committerdate:unix) %(refname:lstrip=3)' refs/remotes/origin | awk -v c="$corte" '$1 > c { print $2 }')"
+  for r in $(printf '%s\n%s\n' "$prs" "$recentes" | grep . | sort -u); do
+    case "$r" in main|HEAD|producao) continue ;; esac
+    # Só os nomes que o robô usa ficam de fora. O dono também cria `claude/robo-ajustes-…` (#324,
+    # #325): excluir todo `claude/robo-*` deixava o PR dele livre para o robô (revisor, 03/12/2026).
+    printf '%s' "$r" | grep -qE "^claude/robo-((((2|3|integrador)-)?$data_re)|salvo(-(2|3|integrador|bloqueio-[0-9]+(-[0-9]+)?))?)$" && continue
+    git rev-parse -q --verify "refs/remotes/origin/$r" >/dev/null || return 1
+    # Em variável antes do laço: num pipe, o `|| return` lia o status do while, e um `git diff` que
+    # morria (branch sem merge-base, rc 128) deixava os arquivos dela de fora, calado.
+    l="$(git -c core.quotePath=false diff --no-renames --name-only "origin/main...refs/remotes/origin/$r")" || return 1
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      compartilhado "$f" || acrescimo "$f" && continue
+      case "$f" in .claude/robo/QUADRO.md|.claude/robo/raias/*/QUADRO.md|.claude/conhecimento/grafo.jsonl) continue ;; esac
+      printf '%s\t%s\n' "$f" "$r"
+    done <<< "$l"
+  done
+}
+
+# Os itens pendentes da Fila do dono no QUADRO.md da main, um por linha (modos fila e relatorio).
+fila_itens() {
+  local q
+  git fetch -q origin main || parou "fetch da main falhou" 7
+  q="$(git show origin/main:.claude/robo/QUADRO.md)" || parou "não li o QUADRO.md da main" 7
+  printf '%s\n' "$q" | tr -d '\r' | grep -q '^## Fila do dono' || parou "o QUADRO.md da main não tem a seção '## Fila do dono'" 7
+  printf '%s\n' "$q" | tr -d '\r' | awk '
+    /^## /{ if (it != "") print it; it=""; dentro=($0 ~ /^## Fila do dono/); next }
+    !dentro { next }
+    /^- \[[ xX]\] / { if (it != "") print it; it = ($0 ~ /^- \[ \] /) ? $0 : ""; next }
+    /^[ \t]+[^ \t]/ && it != "" { sub(/^[ \t]+/, " "); it = it $0; next }
+    { if (it != "") print it; it="" }
+    END { if (it != "") print it }' | grep -E '\[(raia [123]|integrador)\]' || true
+}
+
 # Dois caminhos da reserva se sobrepõem se são iguais ou se um é pasta (termina em /) que
 # contém o outro. Comparação literal: "$a"* entre aspas não expande glob.
 sobrepoe() {
@@ -224,9 +313,9 @@ issues_uma_vez() {
   local p pagina saida=""
   for p in 1 2 3 4 5 6 7 8 9 10 11; do
     [ "$p" -le 10 ] || parou "mais de 1.000 issues e PRs abertos — o teto da listagem" 7
-    pagina="$(gh api "repos/$repo/issues?state=open&per_page=100&page=$p")" || parou "gh api das issues falhou (página $p)" 7
+    pagina="$(gh api "repos/$repo/issues?state=open&creator=$dono&per_page=100&page=$p")" || parou "gh api das issues falhou (página $p)" 7
     [ "$(printf '%s' "$pagina" | jq 'length')" -gt 0 ] || break
-    saida="$saida$(printf '%s' "$pagina" | jq -r ".[] | select(.pull_request | not) | $1")
+    saida="$saida$(printf '%s' "$pagina" | jq -r --arg dono "$dono" ".[] | select(.pull_request | not) | select(.user.login == \$dono) | $1")
 " || parou "jq das issues falhou" 7
   done
   printf '%s' "$saida"
@@ -300,13 +389,13 @@ fotografar() {
   GIT_INDEX_FILE="$idx" git add -A || { rm -f "$idx"; parou "git add falhou" 5; }
   tree="$(GIT_INDEX_FILE="$idx" git write-tree)" || { rm -f "$idx"; parou "write-tree falhou" 5; }
   rm -f "$idx"
-  foto="$(git commit-tree "$tree" -p HEAD -m "foto $(TZ=America/Sao_Paulo date '+%F %H:%M') de $branch")" \
+  foto="$(git commit-tree "$tree" -p HEAD -m "foto $(sp '+%F %H:%M') de $branch")" \
     || parou "commit-tree falhou" 5
   for espera in 2 4 8 16; do
     # Force só aqui, no espelho, que guarda uma foto só. O push leva junto os commits de fatia
     # que ainda não subiram (são ancestrais da foto) — é o que o modo restaurar recupera.
     if git push -q -f origin "$foto:refs/heads/$espelho"; then
-      echo "foto $foto ($(date -d '3 hours ago' +%H:%M) de SP)"
+      echo "foto $foto ($(sp +%H:%M) de SP)"
       return 0
     fi
     sleep "$espera"
@@ -393,7 +482,7 @@ case "$modo" in
     hhmm="${3:?informe HH:MM de São Paulo}"
     limite="$(limite_de "$hhmm")" || parou "hora inválida: $hhmm" 2
     if [ "$(agora)" -ge "$limite" ]; then situacao=PASSOU; else situacao="FALTAM $(( (limite - $(agora)) / 60 )) min"; fi
-    echo "AGORA $(date -d '3 hours ago' +%H:%M) de SP — $hhmm: $situacao"
+    echo "AGORA $(sp -d "@$(agora)" +%H:%M) de SP — $hhmm: $situacao"
     ;;
   lista)
     refs="$(gh api "repos/rodrigovaroto-wq/Oria-Digital/git/matching-refs/heads/claude/robo-" --jq '.[].ref')" \
@@ -421,6 +510,7 @@ case "$modo" in
                 && git -c core.quotePath=false ls-files --others --exclude-standard; } )" \
       || parou "git diff da branch falhou" 7
     todas="$(reservas_abertas)" || exit 7
+    ocup="$(ocupados_lista)" || parou "não consegui listar os arquivos das sessões do dono (PRs e branches) — sem isso o fora não decide" 7
     # A reserva DESCARTADA da própria raia só cobre arquivo enquanto tem fatia a caminho da main
     # (as fatias dela seguem no PR: "parar e manter"). Livre, ela não cobre nada: um item vivo da
     # raia editava um arquivo dela com FORA-OK 0, enquanto o colisao já o tinha soltado para outra
@@ -442,13 +532,24 @@ case "$modo" in
       # plano e o HANDOFF.md não contam na RESERVA (colisao), mas as raias não os editam — quem os
       # escreve é o integrador. Sem esta acusação, o estado-e-handoff (que por definição edita os
       # dois) passava com FORA-OK 0 (revisor, ciclo 1 das raias).
+      proibido "$f" && { echo "FORA $f"; echo "  ($f é proibido ao robô: só o dono muda)"; fora=$((fora + 1)); continue; }
       [ "$f" = .claude/conhecimento/grafo.jsonl ] && continue
       [ "$f" = ESTADO.md ] && so_linha_da_migration && continue
       compartilhado "$f" && { echo "FORA $f"; fora=$((fora + 1)); continue; }   # nem reservado vale
       acrescimo "$f" && continue
+      # A chave do merge mora no QUADRO.md compartilhado, que o robô edita (Fila do dono): mexer na
+      # linha "Merge automático:" é decisão do dono. Sem isto, uma fatia trocava DESLIGADO por
+      # LIGADO com FORA-OK 0, e o dono, fundindo à mão, ligava o merge sem ter decidido (revisor de
+      # segurança, 03/12/2026).
+      if [ "$f" = .claude/robo/QUADRO.md ]; then
+        mx="$( { git diff -U0 origin/main...HEAD -- "$f" && git diff -U0 HEAD -- "$f"; } )" || parou "git diff do QUADRO.md falhou" 7
+        printf '%s\n' "$mx" | grep -qE '^[-+]Merge automático:' \
+          && { echo "FORA $f"; echo "  (a linha 'Merge automático:' só o dono muda)"; fora=$((fora + 1)); }
+        continue
+      fi
       [ "$f" = "$quadro" ] && continue
-      # A "Fila do dono" mora só no quadro da raia 1, e as raias 2 e 3 escrevem nela.
-      [ "$f" = .claude/robo/QUADRO.md ] && continue
+      dono_r="$(printf '%s\n' "$ocup" | while IFS=$'\t' read -r oc orf; do [ -n "$oc" ] && sobrepoe "$f" "$oc" && { echo "$orf"; break; }; done)"
+      [ -n "$dono_r" ] && { echo "FORA $f"; echo "  (a sessão do dono em $dono_r também mexe nele)"; fora=$((fora + 1)); continue; }
       coberto=n
       while IFS= read -r r; do
         [ -n "$r" ] && sobrepoe "$f" "$r" && { coberto=s; break; }
@@ -480,7 +581,7 @@ case "$modo" in
   perguntas)
     # As perguntas e bloqueios abertos do robô (título "Robô:", menos as reservas), de TODAS as
     # raias, paginados: "#<n> <título>". Quem é de qual raia diz a marca no fim do título.
-    p="$(issues_abertas 'select(.title | startswith("Robô:")) | select(.title | startswith("Robô: trabalho —") | not) | "#\(.number) \(.title)"')" || exit 7
+    p="$(issues_abertas 'select(.title | startswith("Robô:")) | select(.title | startswith("Robô: trabalho —") | not) | select(.title | startswith("Robô: PARAR") | not) | select(.title | startswith("Robô: relatório semanal") | not) | select(.title | startswith("Robô: melhoria proposta") | not) | "#\(.number) \(.title)"')" || exit 7
     printf '%s\n' "$p" | grep . || true
     echo "PERGUNTAS-OK $(printf '%s\n' "$p" | grep -c . || true)"
     ;;
@@ -571,6 +672,8 @@ case "$modo" in
     cancel=""; itens=" "; fora=""; ambigua=""
     while IFS= read -r f; do
       [ -n "$f" ] || continue
+      if proibido "$f"; then fora="$fora$f
+"; continue; fi
       [ "$f" = .claude/conhecimento/grafo.jsonl ] && continue
       [ "$f" = "$quadro" ] && continue
       [ "$f" = .claude/robo/QUADRO.md ] && continue
@@ -645,8 +748,202 @@ case "$modo" in
         sobrepoe "$mc" "$oc" && { echo "COLIDE #$on $om — $mc × $oc"; colide="$colide$on "; }
       done <<< "$minhas"
     done <<< "$todas"
+    # Arquivos das sessões do dono (PR aberto, branch recente) também colidem: o dono não reserva.
+    ocup="$(ocupados_lista)" || parou "não consegui listar os arquivos das sessões do dono — erro, não 'livre'" 7
+    while IFS=$'\t' read -r _ _ mc _; do
+      [ "$mc" = "$SEM" ] && [ -n "$ocup" ] && { echo "COLIDE dono — a reserva não tem lista de arquivos"; colide="${colide}dono "; continue; }
+      compartilhado "$mc" || acrescimo "$mc" && continue
+      while IFS=$'\t' read -r oc orf; do
+        [ -n "$oc" ] && sobrepoe "$mc" "$oc" && { echo "COLIDE dono $orf — $mc × $oc"; colide="${colide}dono:$orf "; }
+      done <<< "$ocup"
+    done <<< "$minhas"
     # O placar conta RESERVAS que colidem, não pares de caminho.
     echo "COLISAO-OK $(printf '%s\n' $colide | sort -u | grep -c . || true)"
+    ;;
+  data)
+    # A data de São Paulo, agora ou de um instante (segundos; o início da sessão em
+    # /tmp/robo-inicio, para o "dia sem merge" de uma rede que passou da meia-noite). `date +%F`
+    # puro, às 21:30 de SP, já dá o dia seguinte (UTC).
+    t="${3:-$(agora)}"
+    [[ "$t" =~ ^[0-9]+$ ]] || parou "instante inválido: $t" 2
+    sp -d "@$t" +%F
+    ;;
+  pausa)
+    # O botão de parar do dono (decisão de 03/12/2026): uma issue "Robô: PARAR" aberta por ele,
+    # pelo celular, para tudo; fechá-la retoma. Sem precisar de PR. E a regra de parada da semana:
+    # 2 merges do robô revertidos em 7 dias abrem essa issue sozinhos — o robô para e só o dono o
+    # religa. Conta só revert de DEPOIS da issue PARAR mais recente (aberta ou fechada): fechada
+    # pelo dono, os reverts que a causaram não a reabrem.
+    p="$(issues_abertas 'select(.title | startswith("Robô: PARAR")) | "#\(.number) \(.title)"')" || exit 7
+    if [ -n "$p" ]; then
+      printf 'PAUSADO %s\n' "$p" | head -1
+      echo "PAUSA-OK pausado"; exit 0
+    fi
+    git fetch -q origin main || parou "fetch da main falhou" 7
+    desde="$(gh api "repos/$repo/issues?state=all&creator=$dono&per_page=100" \
+      --jq '[.[] | select(.pull_request | not) | select(.user.login == "'"$dono"'") | select(.title | startswith("Robô: PARAR")) | .created_at] | max // ""')" \
+      || parou "gh api das issues PARAR falhou" 7
+    corte=$(( $(agora) - 7 * 86400 ))
+    if [ -n "$desde" ]; then d=$(date -d "$desde" +%s) || parou "data inválida: $desde" 7; [ "$d" -gt "$corte" ] && corte="$d"; fi
+    # SEM --first-parent: o botão Revert do GitHub abre um PR, e o commit "Revert ..." entra no 2º
+    # pai do merge. Com --first-parent a regra dos 2 reverts nunca disparava (revisores, ciclo 2).
+    # O filtro do dono no nome da branch segue valendo.
+    revs="$(git log origin/main --format='%ct %s' | awk -v c="$corte" '$1 > c' \
+      | grep -oE "Revert \"Merge pull request #[0-9]+ from $dono/claude/robo-(([23]|integrador)-)?[0-9]{4}-[0-9]{2}-[0-9]{2}" \
+      | grep -oE '#[0-9]+' | sort -u)" || true
+    n=$(printf '%s\n' "$revs" | grep -c . || true)
+    if [ "$n" -ge 2 ]; then
+      corpo="O robô parou sozinho: $n merges dele foram revertidos na main nos últimos 7 dias ($(printf '%s' "$revs" | tr '\n' ' ')). É a regra de parada do dono (03/12/2026). Feche esta issue para religar.
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_"
+      num="$(gh api "repos/$repo/issues" -f title="Robô: PARAR — $n merges revertidos em 7 dias" -f body="$corpo" --jq .number)" \
+        || parou "não consegui abrir a issue Robô: PARAR ($n reverts) — pare mesmo assim" 7
+      echo "PAUSADO-AGORA #$num — $n merges revertidos em 7 dias"
+      echo "PAUSA-OK pausado"; exit 0
+    fi
+    echo "PAUSA-OK livre"
+    ;;
+  fila)
+    # Quantos itens da Fila do dono, escritos por uma raia, ainda esperam o dono. Lido da MAIN, onde
+    # o dono marca [x]. Com 3 ou mais, o Plan só escolhe item que não dependa de produção (decisão
+    # do dono, 03/12/2026): migration fundida e não aplicada faz o item seguinte ser construído em
+    # cima de algo que o banco de produção não tem. Item = linha "- [ ]" e as linhas recuadas
+    # seguintes; conta se a marca de raia aparece em alguma delas.
+    itens="$(fila_itens)" || exit 7
+    printf '%s\n' "$itens" | grep . | sed 's/^/PENDENTE /' || true
+    echo "FILA-OK $(printf '%s\n' "$itens" | grep -c . || true)"
+    ;;
+  testes)
+    # A branch enfraqueceu teste? O robô nunca pula, desliga ou põe teste em quarentena — e um
+    # executor que só quer o CI verde tem o caminho mais curto aí. A prosa proíbe; isto MEDE.
+    # Achado: em arquivo de teste, linha nova com skip/only/todo/quarentena, arquivo de teste
+    # apagado, ou mais linhas de assert removidas do que acrescentadas no mesmo arquivo.
+    # Teto conhecido: reescrever um assert como outro mais fraco, com a mesma contagem, passa — é
+    # trabalho do revisor. Achado aqui vira bloqueio: o dono decide se era refatoração legítima.
+    [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || parou "HEAD em '$(git rev-parse --abbrev-ref HEAD)', esperava '$branch'" 4
+    git rev-parse -q --verify origin/main >/dev/null || parou "sem origin/main: rode git fetch -q origin main" 7
+    git merge-base origin/main HEAD >/dev/null 2>&1 || parou "sem merge-base entre a branch e a main" 7
+    # Os portões do CI que não têm "test" no nome (portal/scripts/verificar-*.mts, 63 asserts só no
+    # do export; test_*.py; N8N/medir-*; o motor.py dos books) também contam (revisores, 03/12/2026).
+    conta_asserts() {
+      awk '/^[[:space:]]*\/\*/ { if ($0 !~ /\*\//) { bloco = 1 }; next } bloco { if ($0 ~ /\*\//) bloco = 0; next } { print }' \
+        | grep -vE '^\s*(//|#|--|\*)' | grep -ciE "$assert_re" || true
+    }
+    eh_teste='(^|/)(test|tests|__tests__)/|\.test\.|_test\.|testar-|(^|/)test_[^/]*\.py$|(^|/)verificar-[^/]*\.(mts|mjs|ts|js)$|^N8N/medir-|(^|/)motor\.py$|^Verificação/'
+    # `ok(` é o helper dos portal/scripts/verificar-*.mts (69 a 122 por arquivo); os N8N/medir-*
+    # reprovam com process.exit(1) ou throw (revisor, ciclo 2: apagar um ok( dava TESTES-OK 0).
+    assert_re='assert|raise exception|expect\(|confere |throws_ok|results_eq|\bok\(|process\.exit\(1\)|throw new Error'
+    # Só marcador de EXECUÇÃO: a palavra "quarentena" solta é estado de domínio (item 1.K3) e dava
+    # bloqueio falso em teste novo legítimo.
+    skip_re='\.(skip|only|todo|skipIf|runIf)\(|\b(xit|xdescribe)\(|\{ *(skip|todo|only) *:|quarentena\(|quarantine\(|@quarentena|test\.todo|\bskip\(|\bskip_all\('
+    achados=0
+    while IFS=$'\t' read -r st f; do
+      [ -n "$f" ] || continue
+      printf '%s' "$f" | grep -qE "$eh_teste" || continue
+      if [ "$st" = D ]; then echo "TESTE-APAGADO $f"; achados=$((achados + 1)); continue; fi
+      d="$( { git diff --no-renames -U0 origin/main...HEAD -- "$f" && git diff --no-renames -U0 HEAD -- "$f"; } )" || parou "git diff de $f falhou" 7
+      add="$(printf '%s\n' "$d" | grep -E '^\+' | grep -vE '^\+\+\+ ' || true)"
+      rem="$(printf '%s\n' "$d" | grep -E '^-' | grep -vE '^--- ' || true)"
+      if printf '%s\n' "$add" | grep -qiE "$skip_re"; then echo "TESTE-PULADO $f: $(printf '%s\n' "$add" | grep -iE "$skip_re" | head -1 | cut -c1-120)"; achados=$((achados + 1)); fi
+      # Assert comentado não é assert: `// assert.equal(x,1)` contava como acrescentado e empatava.
+      # Desvio que não remove linha: bloco `/*` sozinho na linha, `if (false)`, `return;` sozinho.
+      if printf '%s\n' "$add" | grep -qE '^\+\s*(/\*\s*$|if\s*\(\s*(false|0)\s*\)|return\s*;\s*$)'; then
+        echo "TESTE-PULADO $f: $(printf '%s\n' "$add" | grep -E '^\+\s*(/\*\s*$|if\s*\(\s*(false|0)\s*\)|return\s*;\s*$)' | head -1 | cut -c1-120)"; achados=$((achados + 1))
+      fi
+      # Asserts do ARQUIVO INTEIRO, antes (main) e agora (árvore), fora de comentário e de bloco
+      # /* */. Olhar só as linhas do diff deixava passar o bloco comentado em volta de asserts que
+      # não mudam (revisor de segurança, ciclo 2).
+      antes="$(git show "origin/main:$f" 2>/dev/null | conta_asserts)"; depois="$(conta_asserts < "$f")"
+      [ "${depois:-0}" -lt "${antes:-0}" ] && { echo "ASSERT-REMOVIDO $f: $antes na main, $depois agora"; achados=$((achados + 1)); }
+    done < <( { git -c core.quotePath=false diff --no-renames --name-status origin/main...HEAD \
+               && git -c core.quotePath=false diff --no-renames --name-status HEAD; } | sort -u )
+    echo "TESTES-OK $achados"
+    ;;
+  ocupados)
+    o="$(ocupados_lista)" || parou "não consegui listar os PRs e branches das sessões do dono" 7
+    printf '%s\n' "$o" | grep . | awk -F'\t' '{ printf "OCUPADO %s (%s)\n", $1, $2 }' || true
+    echo "OCUPADOS-OK $(printf '%s\n' "$o" | cut -f1 | grep . | sort -u | grep -c . || true)"
+    ;;
+  relatorio)
+    # Os números da semana para a revisão do dono na sexta às 16:00 (decisão de 03/12/2026).
+    # Determinístico: quem escreve a issue cola estas linhas, sem número próprio.
+    # Janela ÚNICA para tudo: os 7 dias de calendário (SP) anteriores a hoje, inteiros, mais hoje
+    # marcado parcial. Antes, merges iam de agora−7d e o CI de "6 dias atrás" a hoje: a sexta
+    # anterior depois das 05:15 não entrava em relatório nenhum (revisor do número, 03/12/2026).
+    git fetch -q origin main || parou "fetch da main falhou" 7
+    hoje="$(sp +%F)"; dia0="$(sp -d "@$(( $(agora) - 7 * 86400 ))" +%F)"
+    corte="$(sp -d "$dia0 00:00" +%s)" || parou "não converti $dia0 em instante" 7
+    # Merge que conta na meta: só PR de TRABALHO de raia (o integrador só consolida ESTADO.md e o
+    # plano: contá-lo dava "META ATINGIDA" com metade das entregas), deste dono, na linha principal.
+    trab_re="Merge pull request #[0-9]+ from $dono/claude/robo-([23]-)?$data_re"
+    todo_re="Merge pull request #[0-9]+ from $dono/claude/robo-(([23]|integrador)-)?$data_re"
+    # Meta: os 7 dias INTEIROS antes de hoje. Hoje (sexta até 05:15) só é listado: contá-lo aqui e
+    # de novo na semana que vem dava a madrugada de sexta (o integrador funde às 04:00) em dois
+    # relatórios (revisor do número, ciclo 2).
+    fim="$(sp -d "$hoje 00:00" +%s)" || parou "não converti $hoje em instante" 7
+    log="$(git log --first-parent origin/main --format='%ct %H %s' | awk -v c="$corte" '$1 >= c')"
+    # Reverts no log INTEIRO (o do botão Revert do GitHub entra pelo 2º pai de um merge).
+    revs="$(git log origin/main --format='%ct %s' | awk -v c="$corte" '$1 >= c' | grep -oE "Revert \"$todo_re" | grep -oE '#[0-9]+' | sort -u || true)"
+    nm=0
+    while read -r t h rest; do
+      [ -n "$h" ] || continue
+      n="$(printf '%s' "$rest" | grep -oE '#[0-9]+' | head -1)"
+      if printf '%s\n' "$revs" | grep -qx -- "$n"; then echo "MERGE $(sp -d "@$t" +%F) ${h:0:7} $rest (REVERTIDO: não conta)"
+      elif [ "$t" -ge "$fim" ]; then echo "MERGE $(sp -d "@$t" +%F) ${h:0:7} $rest (hoje: conta no relatório da semana que vem)"
+      else echo "MERGE $(sp -d "@$t" +%F) ${h:0:7} $rest"; nm=$((nm + 1)); fi
+    done <<< "$(printf '%s\n' "$log" | grep -E "^[0-9]+ [0-9a-f]+ $trab_re" || true)"
+    nr=$(printf '%s\n' "$revs" | grep -c . || true)
+    echo "REVERTS $nr $(printf '%s' "$revs" | tr '\n' ' ')(2 em 7 dias pausam o robô)"
+    # CI: o último run do suites.yml de cada dia. Dia sem push herda o estado do último run antes
+    # dele — a main vermelha na véspera continua vermelha (lê 7 dias a mais só para isso).
+    runs="$(gh api "repos/$repo/actions/runs?branch=main&event=push&per_page=100&created=>=$(sp -d "@$(( corte - 7 * 86400 ))" +%F)" \
+      --jq '.workflow_runs[] | select(.path == ".github/workflows/suites.yml") | "\(.created_at) \(.status) \(.conclusion)"')" \
+      || parou "gh api dos runs da main falhou" 7
+    runs="$(printf '%s\n' "$runs" | grep . | while read -r c st cl; do echo "$(sp -d "$c" +%F) $c $st $cl"; done | sort)"
+    vermelhos=0
+    for d in 7 6 5 4 3 2 1 0; do
+      dia="$(sp -d "@$(( $(agora) - d * 86400 ))" +%F)"; parcial=""; [ "$d" = 0 ] && parcial=" (hoje, parcial)"
+      ult="$(printf '%s\n' "$runs" | awk -v d="$dia" '$1 == d' | tail -1)"
+      if [ -n "$ult" ]; then set -- $ult; r="$3 $4"; [ "$3" = completed ] && r="$4"; echo "CI $dia $r$parcial"; est="$4"
+      else
+        ant="$(printf '%s\n' "$runs" | awk -v d="$dia" '$1 < d' | tail -1)"
+        if [ -n "$ant" ]; then set -- $ant; est="$4"; echo "CI $dia sem push na main — segue o run de $1: $4$parcial"
+        else est=""; echo "CI $dia sem push na main e sem run anterior lido$parcial"; fi
+      fi
+      [ "$est" = failure ] && [ "$d" != 0 ] && vermelhos=$((vermelhos + 1))
+    done
+    if [ "$nm" -ge 3 ] && [ "$vermelhos" -eq 0 ]; then m=ATINGIDA; else m="NÃO ATINGIDA"; fi
+    echo "META $m — $nm merge(s) de trabalho do robô, sem os revertidos (alvo: 3 por semana) e $vermelhos dia(s) com a main vermelha (alvo: 0), de $dia0 a ontem (hoje fica para a semana que vem)"
+    git log origin/main --since="@$corte" --format= --name-status -- .claude/memory .claude/conhecimento/fichas \
+      | awk 'NF { print $NF }' | sort -u | sed 's/^/MEMORIA /' || true
+    itens="$(fila_itens)" || exit 7
+    printf '%s\n' "$itens" | grep . | sed 's/^/PENDENTE /' || true
+    if [ "$quadro" != - ] && q="$(git show "origin/main:$quadro" 2>/dev/null)"; then
+      printf '%s\n' "$q" | grep -E "^($(for d in 7 6 5 4 3 2 1 0; do printf '%s|' "$(sp -d "@$(( $(agora) - d * 86400 ))" +%F)"; done)x) " | sed 's/^/CALIBRACAO /' || true
+      printf '%s\n' "$q" | grep -E 'dia sem merge [0-9]{4}' | while read -r l; do
+        dt="$(printf '%s' "$l" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1)"; [ "$dt" \> "$dia0" ] || [ "$dt" = "$dia0" ] && echo "SEM-MERGE $l"
+      done || true
+    else echo "CALIBRACAO (sem quadro da raia na main)"; fi
+    # Bloqueios da semana para o Plan das melhorias: SÓ os que o dono (o login do robô) abriu. O
+    # relatório-semanal.md passava ao Plan "os corpos das issues de bloqueio" sem filtro de autor, e
+    # um estranho escrevia ali a "melhoria" que o robô publicava em nome do dono (revisor de
+    # segurança, 03/12/2026). Só número, estado e título: corpo de issue não entra em prompt.
+    bl="$(gh api "repos/$repo/issues?state=all&creator=$dono&since=$(date -u -d "@$corte" +%FT%TZ)&per_page=100" \
+      --jq '.[] | select(.pull_request | not) | select(.user.login == "'"$dono"'") | select(.title | startswith("Robô: bloqueio")) | "BLOQUEIO #\(.number) \(.state) \(.title)"')" \
+      || parou "gh api dos bloqueios da semana falhou" 7
+    printf '%s\n' "$bl" | grep . || true
+    ab="$(issues_abertas 'select(.title | startswith("Robô:")) | select(.title | startswith("Robô: trabalho —") | not) | select(.title | startswith("Robô: relatório semanal") | not) | .title')" || exit 7
+    echo "ABERTAS $(printf '%s\n' "$ab" | grep -c '^Robô: bloqueio' || true) bloqueio(s), $(printf '%s\n' "$ab" | grep -c . || true) issue(s) do robô abertas"
+    # Branch producao: "não existe" só quando o GitHub diz que não existe (ls-remote rc 2). Outra
+    # falha é falha: dizer "a main é o que está no ar" por um erro de rede seria ausência como dado.
+    git ls-remote --exit-code origin refs/heads/producao >/dev/null 2>&1; rc=$?
+    if [ "$rc" = 2 ]; then echo "PRODUCAO a branch producao ainda não existe: a main é o que está no ar"
+    elif [ "$rc" = 0 ]; then
+      git fetch -q origin producao || parou "fetch da producao falhou" 7
+      echo "PRODUCAO $(git rev-list --count FETCH_HEAD..origin/main) commit(s) na main que ainda não estão na producao"
+    else parou "não consegui ler se a branch producao existe (ls-remote rc $rc)" 7; fi
+    echo "RELATORIO-OK"
     ;;
   *)
     parou "modo desconhecido: $modo" 2

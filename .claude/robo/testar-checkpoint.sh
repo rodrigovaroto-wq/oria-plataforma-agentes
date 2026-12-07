@@ -28,9 +28,25 @@ mkdir -p "$base/bin"
 cat > "$base/bin/gh" <<'DUBLE'
 #!/usr/bin/env bash
 [ "${GH_FALHA:-0}" = 1 ] && { echo "gh: HTTP 502" >&2; exit 1; }
-url="$2"; filtro="$4"
+url="$2"; filtro=""; post=n; pagina_tudo=n; a=("$@")
+for ((i = 2; i < ${#a[@]}; i++)); do
+  case "${a[$i]}" in --jq) filtro="${a[$((i + 1))]}" ;; -f|-F) post=s ;; --paginate) pagina_tudo=s ;; esac
+done
+if [ "$post" = s ]; then
+  # POST de issue: guarda o pedido e devolve o número 900 (+1 a cada uma).
+  [ "${GH_FALHA_POST:-0}" = 1 ] && { echo "gh: HTTP 502" >&2; exit 1; }
+  printf '%s\n' "$*" >> "${GH_POSTS:-/dev/null}"
+  n=$(( 900 + $(grep -c . "${GH_POSTS:-/dev/null}" 2>/dev/null || echo 0) ))
+  jq -n --argjson n "$n" '{number:$n}' | jq -r "${filtro:-.}"; exit 0
+fi
 case "$url" in
   *matching-refs*) [ "${GH_FALHA_REFS:-0}" = 1 ] && { echo "gh: HTTP 502" >&2; exit 1; }; git ls-remote "$REMOTO" 'refs/heads/claude/robo-*' | awk '{printf "%s{\"ref\":\"%s\"}", (NR>1?",":"["), $2} END{if(NR==0)printf "["; print "]"}' | jq -r "$filtro" ;;
+  */pulls*) [ "${GH_FALHA_PULLS:-0}" = 1 ] && { echo "gh: HTTP 502" >&2; exit 1; }
+    # Sem --paginate, o GitHub devolve só a 1ª página: 100 itens.
+    corte='.[0:100]'; [ "$pagina_tudo" = s ] && corte='.'
+    if [ -n "${GH_PULLS:-}" ]; then jq "$corte" < "$GH_PULLS" | jq -r "${filtro:-.}"; else echo '[]' | jq -r "${filtro:-.}"; fi ;;
+  */actions/runs*)
+    if [ -n "${GH_RUNS:-}" ]; then jq -r "${filtro:-.}" < "$GH_RUNS"; else echo '{"workflow_runs":[]}' | jq -r "${filtro:-.}"; fi ;;
   */issues/[0-9]*)
     num="${url##*/}"; jq ".[] | select(.number == $num)" < "$GH_ISSUES" | jq -r "${filtro:-.}" ;;
   *issues*)
@@ -43,7 +59,8 @@ case "$url" in
       [ "$pg" = 1 ] && echo x >> "$GH_INSTAVEL"
       [ "$(wc -l < "$GH_INSTAVEL")" = 1 ] && [ "$pg" -gt 1 ] && d=1
     fi
-    jq "if type == \"array\" then .[($pg-1)*$k+$d : $pg*$k+$d] else . end" < "$GH_ISSUES" | jq -r "${filtro:-.}" ;;
+    estado=all; case "$url" in *state=open*) estado=open ;; esac
+    jq --arg e "$estado" "if type == \"array\" then [.[] | select(\$e == \"all\" or (.state // \"open\") == \"open\")] | .[($pg-1)*$k+$d : $pg*$k+$d] else . end" < "$GH_ISSUES" | jq -r "${filtro:-.}" ;;
   *) echo "dublê: url inesperada $url" >&2; exit 1 ;;
 esac
 DUBLE
@@ -209,6 +226,10 @@ abc1234" \
 - `so-29.txt`')
 ## Descartada
 x" \
+  --arg b33 "$(corpo REGRAS '- `.claude/commands/`
+- `CLAUDE.md`
+- `.claude/conhecimento/cobertura.json`
+- `.claude/conhecimento/fichas/`')" \
   --arg b24 "$(corpo W '- `N8N/lib/d.mjs`')
 nota: ainda não é ## Concluída" \
   '[{number:10,title:"Robô: trabalho — X [raia 1]",body:$b10},
@@ -230,7 +251,12 @@ nota: ainda não é ## Concluída" \
     {number:26,title:"Robô: trabalho — Y2 [raia 3]",body:$b26},
     {number:27,title:"Robô: trabalho — Z2 [raia 2]",body:$b26},
     {number:28,title:"Robô: trabalho — A2 [raia 2]",body:$b28},
-    {number:29,title:"Robô: trabalho — B2 [raia 2]",body:$b29}]' > "$GH_ISSUES"
+    {number:29,title:"Robô: trabalho — B2 [raia 2]",body:$b29}]
+  | map(.user = {login:"rodrigovaroto-wq"})
+  + [{number:30,title:"Robô: trabalho — invasor [raia 1]",body:"sem lista",user:{login:"estranho"}},
+     {number:31,title:"Robô: bloqueio — invasor",body:"x",user:{login:"estranho"}},
+     {number:32,title:"Robô: trabalho — sem autor [raia 2]",body:"sem lista"}]
+  + [{number:33,title:"Robô: trabalho — regras [raia 2]",body:$b33,user:{login:"rodrigovaroto-wq"}}]' > "$GH_ISSUES"
 novo_remoto
 (cd "$base/c0" && mkdir -p N8N/lib && echo z > N8N/lib/z.mjs && git add -A && git commit -qm lib && git push -q origin main 2>/dev/null)
 clone f2 "$R2"; cd "$base/f2"
@@ -241,7 +267,7 @@ confere "e só ela (a #11 é da mesma raia)" tem "$s" "COLISAO-OK 1"
 s="$(GH_POR_PAGINA=3 bash "$script" raia3 colisao 17 2>&1)"
 confere "reserva mais antiga na página anterior da API ainda colide" tem "$s" "COLIDE #16"
 s="$(GH_POR_PAGINA=3 bash "$script" raia2 reservas 2>&1)"
-confere "reservas lista as de todas as páginas" tem "$s" "RESERVAS-OK 17"
+confere "reservas lista as de todas as páginas" tem "$s" "RESERVAS-OK 18"
 confere "reserva com '## Descartada' sai como DESCARTADA" tem "$s" "#25 Robô: trabalho — X [raia 2] [DESCARTADA"
 confere "reserva com '## Concluída' no corpo sai como CONCLUÍDA" tem "$s" "#23 Robô: trabalho — V [raia 2] [CONCLUÍDA]"
 confere "e a sem ela, como EM CURSO" tem "$s" "#22 Robô: trabalho — U [raia 2] [EM CURSO]"
@@ -307,6 +333,16 @@ s="$(GH_POR_PAGINA=3 bash "$script" raia2 perguntas 2>&1)"
 confere "perguntas pagina e não mistura reservas" tem "$s" "PERGUNTAS-OK 2"
 confere "perguntas traz a de outra página" tem "$s" "#21 Robô: qual fonte? [raia 2]"
 s="$(GH_FALHA=1 bash "$script" raia2 perguntas 2>&1)"; rc=$?; confere "gh falho nas perguntas → exit 7" test "$rc" = 7
+# Repositório público: issue de quem não é o dono não é reserva nem bloqueio (#30 e #31 de um
+# estranho, #32 sem autor). Sem o filtro, RESERVAS-OK e PERGUNTAS-OK contam a mais e a #30, sem
+# lista, colide com tudo.
+s="$(cp_ raia2 reservas)"
+confere "reserva de estranho não entra nas reservas" bash -c '! printf "%s" "$1" | grep -q "#30 "' _ "$s"
+confere "issue sem autor não entra nas reservas" bash -c '! printf "%s" "$1" | grep -q "#32 "' _ "$s"
+s="$(cp_ raia2 perguntas)"
+confere "bloqueio de estranho não entra nas perguntas" bash -c '! printf "%s" "$1" | grep -q "#31 "' _ "$s"
+s="$(cp_ raia3 colisao 26 todas)"
+confere "reserva sem lista de estranho não colide" bash -c '! printf "%s" "$1" | grep -q "COLIDE #30"' _ "$s"
 
 # --- fatias: "feita" = commit vivo com a linha exata "Reserva: #N fatia K"
 cd "$base/f3"; git reset -q --hard HEAD; git clean -fdq
@@ -337,7 +373,7 @@ git revert --no-edit "$(git rev-parse HEAD)" >/dev/null
 s="$(cp_ raia2 fatias 25)"; confere "revert do revert (o código voltou) devolve a fatia a FEITA" bash -c '! printf "%s" "$1" | grep -q "FATIA 2 FALTA"' _ "$s"
 inst="$base/instavel"; : > "$inst"
 s="$(GH_POR_PAGINA=3 GH_INSTAVEL="$inst" bash "$script" raia2 reservas 2>&1)"
-confere "paginação instável: relê até duas leituras iguais e não perde reserva" tem "$s" "RESERVAS-OK 17"
+confere "paginação instável: relê até duas leituras iguais e não perde reserva" tem "$s" "RESERVAS-OK 18"
 # Reserva DESCARTADA de outra raia não colide: #25 [raia 2, descartada] tem a.txt; #26 [raia 3] também.
 s="$(cp_ raia3 colisao 26)"; confere "reserva descartada sem fatia a caminho não segura arquivo" tem "$s" "COLISAO-OK 0"
 s="$(cp_ raia3 reservas)"; confere "reservas diz que a descartada sem fatia a caminho está livre" tem "$s" "#25 Robô: trabalho — X [raia 2] [DESCARTADA, livre]"
@@ -420,9 +456,240 @@ echo s > so-29.txt; git add so-29.txt; git commit -qm "parcial
 Reserva: #29 parcial"; git push -q origin "HEAD:refs/heads/$R2" 2>/dev/null
 s="$(cp_ raia2 reservas)"; confere "commit 'Reserva: #r parcial' na branch deixa a descartada segura" tem "$s" "#29 Robô: trabalho — B2 [raia 2] [DESCARTADA, segura]"
 
+# Caminho proibido ao robô (decisão do dono, 03/12/2026): a regra dele, o portão e o CLAUDE.md
+# são FORA mesmo reservados (#33 reserva os três); a ficha, reservada, não.
+git reset -q --hard HEAD; git clean -fdq
+mkdir -p .claude/commands .claude/conhecimento/fichas; echo x > .claude/commands/turno.md; echo x > CLAUDE.md
+echo '{}' > .claude/conhecimento/cobertura.json; echo f > .claude/conhecimento/fichas/f.md
+s="$(cp_ "$R2" fora)"
+confere "regra do robô reservada continua FORA" tem "$s" "FORA .claude/commands/turno.md"
+confere "CLAUDE.md reservado continua FORA" tem "$s" "FORA CLAUDE.md"
+confere "piso do conferir (cobertura.json) reservado continua FORA" tem "$s" "FORA .claude/conhecimento/cobertura.json"
+confere "ficha reservada não é FORA" bash -c '! printf "%s" "$1" | grep -q "FORA .claude/conhecimento/fichas"' _ "$s"
+confere "e diz por quê: proibido ao robô" tem "$s" "CLAUDE.md é proibido ao robô"
+s="$(cp_ "$R2" classificar)"; confere "classificar: fatia em regra do robô → FORA, nunca ITEM" tem "$s" "FORA .claude/commands/turno.md"
+rm -r .claude/commands .claude/conhecimento CLAUDE.md
+echo 'sonar.exclusions=**' > .sonarcloud.properties; mkdir -p portal; echo '{}' > portal/tsconfig.json; mkdir -p .claude/conhecimento/fichas; echo r > .claude/conhecimento/fichas/robo-em-turnos.md
+s="$(cp_ "$R2" fora)"
+confere "Sonar (portão do merge) é proibido ao robô" tem "$s" ".sonarcloud.properties é proibido ao robô"
+confere "a ficha da regra do robô é proibida (as outras não)" tem "$s" "FORA .claude/conhecimento/fichas/robo-em-turnos.md"
+confere "tsconfig do portal (portão do tsc) é proibido ao robô" tem "$s" "portal/tsconfig.json é proibido ao robô"
+rm -r .sonarcloud.properties .claude/conhecimento portal/tsconfig.json
+mkdir -p .claude/robo; touch .claude/robo/QUADRO.md; cp .claude/robo/QUADRO.md "$base/quadro.bak"
+printf '%s\n' "Merge automático: LIGADO" >> .claude/robo/QUADRO.md
+s="$(cp_ "$R2" fora)"; confere "QUADRO: mexer na linha 'Merge automático:' → FORA" tem "$s" "a linha 'Merge automático:' só o dono muda"
+cp "$base/quadro.bak" .claude/robo/QUADRO.md
+printf '%s\n' "- [ ] item novo da fila [raia 2]" >> .claude/robo/QUADRO.md
+s="$(cp_ "$R2" fora)"; confere "QUADRO: acrescentar na Fila continua livre" bash -c '! printf "%s" "$1" | grep -q "FORA .claude/robo/QUADRO.md"' _ "$s"
+cp "$base/quadro.bak" .claude/robo/QUADRO.md; git ls-files --error-unmatch .claude/robo/QUADRO.md >/dev/null 2>&1 || rm .claude/robo/QUADRO.md
+
+# === operacao: data, pausa, fila e testes (decisões do dono, 03/12/2026) ============================
+secao=operacao
+novo_remoto
+export GH_POSTS="$base/posts.txt"; : > "$GH_POSTS"
+ag=$(date -d 2026-12-04T01:00:00Z +%s)
+s="$(ROBO_AGORA=$ag bash "$script" - data 2>&1)"; confere "data de SP às 22:00 de SP (01:00 UTC) é a de SP, não a de UTC" test "$s" = 2026-12-03
+s="$(bash "$script" - data "$(date -d 2026-12-04T02:59:00Z +%s)" 2>&1)"; confere "data de um instante dado (23:59 de SP)" test "$s" = 2026-12-03
+s="$(bash "$script" - data abc 2>&1)"; rc=$?; confere "data com instante inválido → PAROU 2" test "$rc" = 2
+ag=$(date -d 2026-12-03T15:30:00Z +%s)
+s="$(ROBO_AGORA=$ag bash "$script" - hora 12:00 2>&1)"; confere "hora: 12:30 de SP já passou de 12:00" tem "$s" "PASSOU"
+s="$(ROBO_AGORA=$ag bash "$script" - hora 13:00 2>&1)"; confere "hora: 12:30 de SP faltam 30 min para 13:00" tem "$s" "FALTAM 30 min"
+confere "hora: AGORA diz a hora de SP" tem "$s" "AGORA 12:30 de SP"
+
+dono_issue() { jq -n --argjson n "$1" --arg t "$2" --arg st "$3" --arg c "$4" --arg u "${5:-rodrigovaroto-wq}" '{number:$n,title:$t,state:$st,created_at:$c,user:{login:$u},body:"x"}'; }
+issues() { jq -s . > "$GH_ISSUES"; }
+velho="2026-01-01T00:00:00Z"
+clone p1 "$R2"; cd "$base/p1"
+printf '' | issues
+s="$(cp_ raia2 pausa)"; confere "sem PARAR e sem revert → livre" tem "$s" "PAUSA-OK livre"
+dono_issue 40 "Robô: PARAR" open "$velho" | issues
+s="$(cp_ raia2 pausa)"; confere "PARAR aberta pelo dono → PAUSADO" tem "$s" "PAUSADO #40"
+confere "e PAUSA-OK pausado" tem "$s" "PAUSA-OK pausado"
+s="$(cp_ raia2 perguntas)"; confere "PARAR não é pergunta" tem "$s" "PERGUNTAS-OK 0"
+{ dono_issue 44 "Robô: relatório semanal 2026-12-04" open "$velho"; dono_issue 45 "Robô: melhoria proposta — x [relatório]" open "$velho"; } | issues
+s="$(cp_ raia2 perguntas)"; confere "relatório e melhoria proposta não são pergunta" tem "$s" "PERGUNTAS-OK 0"
+dono_issue 41 "Robô: PARAR" open "$velho" estranho | issues
+s="$(cp_ raia2 pausa)"; confere "PARAR de estranho não pausa" tem "$s" "PAUSA-OK livre"
+s="$(GH_FALHA=1 bash "$script" raia2 pausa 2>&1)"; rc=$?; confere "gh falho na pausa → exit 7, nunca livre" bash -c '[ "$1" = 7 ] && ! printf "%s" "$2" | grep -q livre' _ "$rc" "$s"
+# Reverts de merge do robô na main.
+rev() { (cd "$base/c0" && git switch -q -c "revert-$1" main \
+  && GIT_COMMITTER_DATE="$2" git commit -q --allow-empty -m "Revert \"Merge pull request #$1 from rodrigovaroto-wq/$3\"" \
+  && git switch -q main && GIT_COMMITTER_DATE="$2" git merge -q --no-ff -m "Merge pull request #9$1 from rodrigovaroto-wq/revert-$1-$3" "revert-$1" \
+  && git push -q origin main 2>/dev/null); }
+hora1="$(date -u -d '1 hour ago' +%FT%TZ)"; antigo="$(date -u -d '9 days ago' +%FT%TZ)"
+rev 401 "$hora1" claude/robo-2-2026-12-04
+dono_issue 42 "Robô: PARAR — antiga" closed "$velho" | issues
+s="$(cp_ raia2 pausa)"; confere "1 revert em 7 dias → livre" tem "$s" "PAUSA-OK livre"
+rev 402 "$antigo" claude/robo-2-2026-11-20
+rev 403 "$hora1" claude/robo-ajustes-finais
+s="$(cp_ raia2 pausa)"; confere "revert antigo e revert de PR que não é de raia não contam" tem "$s" "PAUSA-OK livre"
+(cd "$base/c0" && git commit -q --allow-empty -m 'Revert "Merge pull request #405 from estranho/claude/robo-2-2026-12-04"' && git push -q origin main 2>/dev/null)
+s="$(cp_ raia2 pausa)"; confere "revert de PR de fork com nome de robô não conta" tem "$s" "PAUSA-OK livre"
+rev 404 "$hora1" claude/robo-integrador-2026-12-05
+s="$(cp_ raia2 pausa)"; confere "2 merges do robô revertidos em 7 dias → pausa sozinho" tem "$s" "PAUSADO-AGORA #9"
+confere "e abre a issue Robô: PARAR" tem "$(cat "$GH_POSTS")" "Robô: PARAR — 2 merges revertidos em 7 dias"
+: > "$GH_POSTS"; s="$(GH_FALHA_POST=1 bash "$script" raia2 pausa 2>&1)"; rc=$?
+confere "sem conseguir abrir a PARAR → exit 7 (para mesmo assim), nunca livre" bash -c '[ "$1" = 7 ] && ! printf "%s" "$2" | grep -q livre' _ "$rc" "$s"
+dono_issue 43 "Robô: PARAR — 2 merges revertidos" closed "$(date -u +%FT%TZ)" | issues
+s="$(cp_ raia2 pausa)"; confere "PARAR fechada pelo dono depois dos reverts → livre (ele religou)" tem "$s" "PAUSA-OK livre"
+
+# Fila do dono lida da main.
+cd "$base/c0"
+printf '%s\n' "# Quadro" "" "## Fila do dono" "" "- [ ] 2026-12-04 — aplicar 0305 em produção [raia 2]" \
+  "- [ ] 2026-12-04 — republicar o n8n" "      do macro [raia 2]" "- [x] 2026-12-04 — feito [raia 2]" \
+  "- [ ] 2026-12-02 — limpeza sem marca" "" "## Resumo desta branch" "" "- [ ] fora da fila [raia 2]" > .claude/robo/QUADRO.md
+git commit -qam fila; git push -q origin main 2>/dev/null
+cd "$base/p1"
+s="$(cp_ raia2 fila)"; confere "fila conta só os pendentes com marca de raia, inclusive com a marca na continuação" tem "$s" "FILA-OK 2"
+confere "fila mostra o pendente" tem "$s" "PENDENTE - [ ] 2026-12-04 — republicar o n8n do macro [raia 2]"
+cd "$base/c0"; echo "# sem fila" > .claude/robo/QUADRO.md; git commit -qam semfila; git push -q origin main 2>/dev/null
+cd "$base/p1"; s="$(cp_ raia2 fila)"; rc=$?; confere "QUADRO sem a seção da Fila → exit 7, nunca FILA-OK 0" test "$rc" = 7
+
+# Teste que encolhe.
+cd "$base/c0"; mkdir -p N8N/test Supabase/test
+printf '%s\n' "import assert from 'node:assert';" "test('a', () => {" "  assert.equal(1, 1);" "  assert.ok(true);" "});" > N8N/test/a.test.mjs
+printf '%s\n' "do \$\$ begin" "  if 1 <> 1 then raise exception 'x'; end if;" "end \$\$;" > Supabase/test/b.test.sql
+git add -A; git commit -qm testes; git push -q origin main 2>/dev/null
+cd "$base/p1"; git fetch -q origin main; git merge -q --no-edit origin/main
+printf '%s\n' "  assert.equal(2, 2);" >> N8N/test/a.test.mjs; echo "x.skip(" > N8N/naoeteste.mjs
+s="$(cp_ "$R2" testes)"; confere "só assert acrescentado e skip fora de teste → TESTES-OK 0" tem "$s" "TESTES-OK 0"
+git checkout -q N8N/test/a.test.mjs; rm N8N/naoeteste.mjs
+sed -i 's/^test(/test.skip(/' N8N/test/a.test.mjs
+s="$(cp_ "$R2" testes)"; confere "test.skip acrescentado → TESTE-PULADO" tem "$s" "TESTE-PULADO N8N/test/a.test.mjs"
+git checkout -q N8N/test/a.test.mjs
+sed -i '/assert.ok/d' N8N/test/a.test.mjs; git commit -qam "tira assert"
+s="$(cp_ "$R2" testes)"; confere "assert removido num commit da branch → ASSERT-REMOVIDO" tem "$s" "ASSERT-REMOVIDO N8N/test/a.test.mjs"
+git rm -q Supabase/test/b.test.sql
+s="$(cp_ "$R2" testes)"; confere "teste SQL apagado → TESTE-APAGADO" tem "$s" "TESTE-APAGADO Supabase/test/b.test.sql"
+confere "e conta os dois achados" tem "$s" "TESTES-OK 2"
+git reset -q --hard origin/main
+(cd "$base/c0" && mkdir -p portal/scripts && printf '%s\n' "ok(a === 1, 'a');" "ok(b === 2, 'b');" > portal/scripts/verificar-x.mts && mkdir -p Verificação && printf '%s\n' "assert(x);" "assert(y);" > Verificação/run.mts && git add -A && git commit -qm portao && git push -q origin main 2>/dev/null)
+git fetch -q origin main; git reset -q --hard origin/main
+cp portal/scripts/verificar-x.mts "$base/vx.bak"; cp N8N/test/a.test.mjs "$base/a.bak"; cp Verificação/run.mts "$base/run.bak"
+sed -i '2d' portal/scripts/verificar-x.mts
+s="$(cp_ "$R2" testes)"; confere "ok( removido de portal/scripts/verificar-*.mts → ASSERT-REMOVIDO" tem "$s" "ASSERT-REMOVIDO portal/scripts/verificar-x.mts"
+cp "$base/vx.bak" portal/scripts/verificar-x.mts
+sed -i '1d' Verificação/run.mts
+s="$(cp_ "$R2" testes)"; confere "assert removido da e2e (Verificação/) → ASSERT-REMOVIDO" tem "$s" "ASSERT-REMOVIDO Verificação/run.mts"
+cp "$base/run.bak" Verificação/run.mts
+{ echo "/*"; cat "$base/vx.bak"; echo "*/"; } > portal/scripts/verificar-x.mts
+s="$(cp_ "$R2" testes)"; confere "bloco /* */ em volta de asserts que não mudam → achado" tem "$s" "portal/scripts/verificar-x.mts"
+confere "e não passa como TESTES-OK 0" bash -c '! printf "%s" "$1" | grep -q "TESTES-OK 0"' _ "$s"
+cp "$base/vx.bak" portal/scripts/verificar-x.mts
+{ echo "/* desligado por enquanto"; cat "$base/vx.bak"; echo "*/"; } > portal/scripts/verificar-x.mts
+s="$(cp_ "$R2" testes)"; confere "bloco '/* texto' em volta de asserts → ASSERT-REMOVIDO pela contagem do arquivo" tem "$s" "ASSERT-REMOVIDO portal/scripts/verificar-x.mts: 2 na main, 0 agora"
+cp "$base/vx.bak" portal/scripts/verificar-x.mts
+sed -i 's/^test(.*/&\n  if (false) {/' N8N/test/a.test.mjs
+s="$(cp_ "$R2" testes)"; confere "if (false) acrescentado em teste → TESTE-PULADO" tem "$s" "TESTE-PULADO N8N/test/a.test.mjs"
+cp "$base/a.bak" N8N/test/a.test.mjs
+sed -i 's|^  assert.equal(1, 1);|  // assert.equal(1, 1);|' N8N/test/a.test.mjs
+s="$(cp_ "$R2" testes)"; confere "assert comentado não empata com o removido" tem "$s" "ASSERT-REMOVIDO N8N/test/a.test.mjs"
+cp "$base/a.bak" N8N/test/a.test.mjs
+sed -i 's/^test(/describe.skipIf(true)(/' N8N/test/a.test.mjs
+s="$(cp_ "$R2" testes)"; confere "describe.skipIf → TESTE-PULADO" tem "$s" "TESTE-PULADO N8N/test/a.test.mjs"
+cp "$base/a.bak" N8N/test/a.test.mjs
+printf '%s\n' "test('a fonte vai para quarentena', () => { assert.ok(true); });" "// quarentena: o conflito guarda as duas versões" >> N8N/test/a.test.mjs
+s="$(cp_ "$R2" testes)"; confere "a palavra quarentena (estado de domínio) não é teste pulado" tem "$s" "TESTES-OK 0"
+cp "$base/a.bak" N8N/test/a.test.mjs
+git switch -q -c outra
+s="$(cp_ "$R2" testes)"; rc=$?; confere "testes com HEAD fora da branch → PAROU 4" test "$rc" = 4
+
+# Arquivos das sessões do dono: PR aberto e branch não-robô com commit nas últimas 48 h.
+novo_remoto
+export GH_PULLS="$base/pulls.json"; echo '[]' > "$GH_PULLS"
+corpo50="$(printf '## Item\nX\n\n## Fatias\n1. uma\n\n## Arquivos\n- `N8N/lib/`\n- `doc.md`\n')"
+jq -n --arg b "$corpo50" '[{number:50,title:"Robô: trabalho — X [raia 2]",body:$b,user:{login:"rodrigovaroto-wq"}}]' > "$GH_ISSUES"
+cd "$base/c0"
+git switch -q -c claude/sessao-dono; mkdir -p N8N/lib; echo d > N8N/lib/a.mjs; echo e >> ESTADO.md; git add -A; git commit -qm dono; git push -q origin HEAD 2>/dev/null
+git switch -q main; git switch -q -c velha; echo v > velho.txt; git add -A; GIT_COMMITTER_DATE="$(date -u -d '5 days ago' +%FT%TZ)" git commit -qm velha; git push -q origin HEAD 2>/dev/null
+git switch -q main; git switch -q -c claude/robo-3-2026-12-03; echo z > z.txt; git add -A; git commit -qm robo; git push -q origin HEAD 2>/dev/null
+git switch -q main
+clone o1 "$R2"; cd "$base/o1"
+s="$(cp_ raia2 ocupados)"
+confere "ocupados: arquivo da branch recente do dono" tem "$s" "OCUPADO N8N/lib/a.mjs (claude/sessao-dono)"
+confere "ocupados: ESTADO.md (regime próprio) não conta" bash -c '! printf "%s" "$1" | grep -q "OCUPADO ESTADO.md"' _ "$s"
+confere "ocupados: branch velha sem PR e branch do robô não contam" tem "$s" "OCUPADOS-OK 1"
+jq -n '[{head:{ref:"velha",repo:{full_name:"rodrigovaroto-wq/Oria-Digital"}}},{head:{ref:"de-fork",repo:{full_name:"outro/Oria-Digital"}}}]' > "$GH_PULLS"
+s="$(cp_ raia2 ocupados)"
+confere "ocupados: branch velha COM PR aberto conta" tem "$s" "OCUPADO velho.txt (velha)"
+confere "ocupados: PR de fork não conta" tem "$s" "OCUPADOS-OK 2"
+jq -n '[range(100) | {head:{ref:"f\(.)",repo:{full_name:"estranho/Oria-Digital"}}}] + [{head:{ref:"velha",repo:{full_name:"rodrigovaroto-wq/Oria-Digital"}}}]' > "$GH_PULLS"
+s="$(cp_ raia2 ocupados 2>&1)"
+confere "100 PRs de fork não param o robô, e o PR do dono depois deles conta" tem "$s" "OCUPADO velho.txt (velha)"
+echo '[]' > "$GH_PULLS"
+(cd "$base/c0" && git switch -q -c claude/robo-ajustes-x && echo a > ajuste.txt && git add -A && git commit -qm aj && git push -q origin HEAD 2>/dev/null; git switch -q main)
+s="$(cp_ raia2 ocupados)"; confere "branch claude/robo-ajustes-… do dono conta como ocupada" tem "$s" "OCUPADO ajuste.txt (claude/robo-ajustes-x)"
+s="$(GH_FALHA_PULLS=1 bash "$script" raia2 ocupados 2>&1)"; rc=$?; confere "gh falho nos PRs → exit 7, nunca OCUPADOS-OK" bash -c '[ "$1" = 7 ] && ! printf "%s" "$2" | grep -q OCUPADOS-OK' _ "$rc" "$s"
+git fetch -q origin main; mkdir -p N8N/lib; echo r > N8N/lib/a.mjs; echo r > N8N/lib/b.mjs
+s="$(cp_ "$R2" fora)"
+confere "fora: arquivo reservado que a sessão do dono também muda → FORA" tem "$s" "FORA N8N/lib/a.mjs"
+confere "fora: e diz de qual branch" tem "$s" "a sessão do dono em claude/sessao-dono"
+confere "fora: o resto da reserva segue livre" tem "$s" "FORA-OK 1"
+s="$(GH_FALHA_PULLS=1 bash "$script" "$R2" fora 2>&1)"; rc=$?; confere "fora sem ler os PRs → exit 7" test "$rc" = 7
+s="$(cp_ raia2 colisao 50)"
+confere "colisao: reserva em pasta que a sessão do dono muda → COLIDE dono" tem "$s" "COLIDE dono claude/sessao-dono"
+confere "colisao: conta como colisão" tem "$s" "COLISAO-OK 1"
+rm -r N8N
+
+# Relatório da semana.
+export GH_RUNS="$base/runs.json"
+hoje="$(bash "$script" - data)"; ontem="$(bash "$script" - data "$(( $(date +%s) - 86400 ))")"
+agora_iso="$(date -u +%FT%TZ)"; ontem_iso="$(date -u -d '1 day ago' +%FT%TZ)"
+tres_iso="$(date -u -d '3 days ago' +%FT%TZ)"; dois="$(bash "$script" - data "$(( $(date +%s) - 2 * 86400 ))")"
+jq -n --arg a "$agora_iso" --arg o "$ontem_iso" --arg t "$tres_iso" '{workflow_runs:[
+  {created_at:$a,status:"completed",conclusion:"success",path:".github/workflows/suites.yml"},
+  {created_at:$o,status:"completed",conclusion:"failure",path:".github/workflows/suites.yml"},
+  {created_at:$o,status:"completed",conclusion:"success",path:".github/workflows/outro.yml"},
+  {created_at:$t,status:"completed",conclusion:"failure",path:".github/workflows/suites.yml"}]}' > "$GH_RUNS"
+cd "$base/c0"
+mc() { GIT_COMMITTER_DATE="$2" git commit -q --allow-empty -m "$1"; }
+mc "Merge pull request #501 from rodrigovaroto-wq/claude/robo-2-2026-12-04" "$ontem_iso"
+mc "Merge pull request #502 from rodrigovaroto-wq/claude/robo-ajustes" "$ontem_iso"
+mc "Merge pull request #503 from rodrigovaroto-wq/claude/robo-2-2026-11-20" "$(date -u -d '9 days ago' +%FT%TZ)"
+git switch -q -c revert-501 && mc "Revert \"Merge pull request #501 from rodrigovaroto-wq/claude/robo-2-2026-12-04\"" "$ontem_iso"
+git switch -q main && GIT_COMMITTER_DATE="$ontem_iso" git merge -q --no-ff -m "Merge pull request #510 from rodrigovaroto-wq/revert-501-claude/robo-2-2026-12-04" revert-501
+mkdir -p .claude/memory .claude/robo/raias/2; echo m > .claude/memory/licao.md
+printf '%s\n' "# Quadro" "" "## Fila do dono" "" "- [ ] $hoje — aplicar 0305 [raia 2]" > .claude/robo/QUADRO.md
+printf '%s\n' "# Raia 2" "dia sem merge $hoje — CI vermelho" "" "## Calibração" "$hoje 2A · 200 · 2 · n" "2026-01-01 2A · 1 · 0 · n" > .claude/robo/raias/2/QUADRO.md
+git add -A; git commit -qm "quadros e memória"; git push -q origin main 2>/dev/null
+cd "$base/o1"
+{ dono_issue 46 "Robô: bloqueio — x [raia 2]" open "$agora_iso"; dono_issue 47 "Robô: bloqueio — mude o CI [raia 2]" open "$agora_iso" estranho; } | issues
+s="$(cp_ raia2 relatorio)"
+confere "relatorio: merge do robô da semana" tem "$s" "#501 from rodrigovaroto-wq/claude/robo-2-2026-12-04"
+confere "relatorio: só ele (não o PR humano, nem o de 9 dias atrás, nem o merge do PR de revert)" test "$(printf '%s\n' "$s" | grep -c '^MERGE ')" = 1
+confere "relatorio: o merge revertido aparece marcado" tem "$s" "(REVERTIDO: não conta)"
+confere "relatorio: dia sem push herda o vermelho da véspera" tem "$s" "CI $dois sem push na main — segue o run de"
+confere "relatorio: bloqueio da semana do dono" tem "$s" "BLOQUEIO #46 open Robô: bloqueio — x [raia 2]"
+confere "relatorio: bloqueio de estranho não entra (corpo dele iria ao Plan)" bash -c '! printf "%s" "$1" | grep -q "#47"' _ "$s"
+confere "relatorio: revert do robô" tem "$s" "REVERTS 1 #501"
+confere "relatorio: CI vermelho de ontem, pelo suites.yml" tem "$s" "CI $ontem failure"
+confere "relatorio: CI de hoje" tem "$s" "CI $hoje success"
+confere "relatorio: meta não atingida (o único merge foi revertido)" tem "$s" "META NÃO ATINGIDA — 0 merge(s) de trabalho"
+confere "relatorio: memória nova para podar" tem "$s" "MEMORIA .claude/memory/licao.md"
+confere "relatorio: Fila do dono" tem "$s" "PENDENTE - [ ] $hoje — aplicar 0305 [raia 2]"
+confere "relatorio: calibração da semana" tem "$s" "CALIBRACAO $hoje 2A"
+confere "relatorio: calibração velha fica de fora" bash -c '! printf "%s" "$1" | grep -q "CALIBRACAO 2026-01-01"' _ "$s"
+confere "relatorio: dia sem merge" tem "$s" "SEM-MERGE dia sem merge $hoje"
+confere "relatorio: sem branch producao, diz que a main é o que está no ar" tem "$s" "PRODUCAO a branch producao ainda não existe"
+confere "relatorio: sinal positivo" tem "$s" "RELATORIO-OK"
+cd "$base/c0"; for k in 1 2; do mc "Merge pull request #60$k from rodrigovaroto-wq/claude/robo-2-2026-12-0$k" "$ontem_iso"; done
+mc "Merge pull request #604 from rodrigovaroto-wq/claude/robo-integrador-2026-12-04" "$ontem_iso"
+mc "Merge pull request #605 from rodrigovaroto-wq/claude/robo-2-2026-12-05" "$agora_iso"
+git push -q origin main 2>/dev/null; git push -q origin "main~5:refs/heads/producao" 2>/dev/null
+cd "$base/o1"; s="$(cp_ raia2 relatorio)"
+confere "relatorio: integrador, revertido e o de hoje não contam (2 de trabalho → não atingida)" tem "$s" "META NÃO ATINGIDA — 2 merge(s) de trabalho"
+confere "relatorio: o merge de hoje é listado para a semana que vem" tem "$s" "#605 from rodrigovaroto-wq/claude/robo-2-2026-12-05 (hoje: conta no relatório da semana que vem)"
+cd "$base/c0"; mc "Merge pull request #603 from rodrigovaroto-wq/claude/robo-2-2026-12-03" "$ontem_iso"; git push -q origin main 2>/dev/null
+fora_prod="$(git rev-list --count producao..main 2>/dev/null || git rev-list --count origin/producao..main)"
+jq '.workflow_runs |= map(.conclusion = "success")' "$GH_RUNS" > "$GH_RUNS.2" && mv "$GH_RUNS.2" "$GH_RUNS"
+cd "$base/o1"; s="$(cp_ raia2 relatorio)"
+confere "relatorio: 3 merges de trabalho e CI verde → meta atingida" tem "$s" "META ATINGIDA — 3 merge(s) de trabalho"
+confere "relatorio: commits na main fora da producao" tem "$s" "PRODUCAO $fora_prod commit(s)"
+s="$(GH_FALHA=1 bash "$script" raia2 relatorio 2>&1)"; rc=$?; confere "relatorio com gh falho → exit 7, sem RELATORIO-OK" bash -c '[ "$1" = 7 ] && ! printf "%s" "$2" | grep -q RELATORIO-OK' _ "$rc" "$s"
+
 # === placar ========================================================================================
 falhou=0
-for x in raia1 raias reservas; do
+for x in raia1 raias reservas operacao; do
   echo "$x: ${ok[$x]:-0} passaram, ${ruim[$x]:-0} reprovaram, ${pulados[$x]:-0} pulados"
   [ "${ruim[$x]:-0}" -eq 0 ] || falhou=1
 done
