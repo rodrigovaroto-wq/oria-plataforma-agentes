@@ -70,8 +70,10 @@ export function prontoParaMerge({ checkRuns, statusCombinado, mergeable, corpo, 
 // sem ter rodado junto com ela. O fechamento confere o mesmo no merge (head == /tmp/robo-revisado
 // e main == /tmp/robo-main-revisada, passo 5.3); aqui o painel lê o SHA da linha "Revisado:".
 
-// Depois da revisão, o fechamento só pode commitar o quadro (o compartilhado ou o da raia).
-const QUADRO = /^\.claude\/robo\/(raias\/\d\/)?QUADRO\.md$/;
+// Depois da revisão, NADA pode entrar no PR. Antes de 07/12/2026 o "Salvar e sair" commitava o quadro
+// na própria branch, e o painel tolerava um head só com quadro depois do revisado. O quadro agora
+// vive na plataforma e nunca está na branch do alvo: manter a tolerância deixaria passar como
+// "só o quadro" um arquivo com esse nome que alguém acrescentasse depois da revisão.
 
 // A ÚLTIMA linha "Revisado: <sha>" da descrição (a do ciclo que passou), ou null.
 export function shaRevisado(corpo) {
@@ -97,13 +99,7 @@ export async function avaliarMerge(gh, { pr, bloqueiosAbertos }) {
   const rev = shaRevisado(pr.body);
   if (!rev) r.motivos.push('a descrição não traz a linha "Revisado: <sha>"');
   else if (!head.startsWith(rev)) {
-    let cmp = null;
-    try { cmp = await gh.get(`compare/${rev}...${head}`); } catch (e) { if (e.status !== 404) throw e; }
-    // `files` ausente ou vazio (o GitHub omite em diff grande) não é "só o quadro": recusa.
-    // Com `?? []`, every() de lista vazia dava true (revisor de segurança, 5º ciclo, MÉDIO).
-    const soQuadro = cmp && (cmp.status === 'identical' || (cmp.status === 'ahead'
-      && Array.isArray(cmp.files) && cmp.files.length > 0 && cmp.files.every((f) => QUADRO.test(f.filename) && (!f.previous_filename || QUADRO.test(f.previous_filename)))));
-    if (!soQuadro) r.motivos.push(`o head mudou depois da revisão (revisado ${rev.slice(0, 7)}, head ${head.slice(0, 7)}): precisa de nova revisão`);
+    r.motivos.push(`o head mudou depois da revisão (revisado ${rev.slice(0, 7)}, head ${head.slice(0, 7)}): precisa de nova revisão`);
   }
   if (base.behind_by > 0) r.motivos.push(`a main andou ${base.behind_by} commit(s) depois deste head: o integrador (04:00) ou a rede da raia atualiza, revisa e registra no PR`);
   r.ok = r.motivos.length === 0;

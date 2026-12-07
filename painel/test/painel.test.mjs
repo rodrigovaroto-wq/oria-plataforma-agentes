@@ -16,6 +16,12 @@ import { AGENTES, INTEGRADOR, PLANO, FASE_A } from '../lib/config.mjs';
 
 const RAIZ = fileURLToPath(new URL('../../', import.meta.url));
 const ler = (p) => readFileSync(RAIZ + p, 'utf8');
+// O plano e a Fase A são arquivos do repositório ALVO (Oria-Digital), não deste. ORIA_ALVO aponta
+// para um clone dele; sem a variável os testes que dependem desses arquivos aparecem como PULADOS
+// (e o placar do node mostra quantos) — nunca como verdes: o formato real do plano não foi lido.
+const ALVO = process.env.ORIA_ALVO;
+const lerAlvo = (p) => readFileSync(ALVO.replace(/\/$/, '') + '/' + p, 'utf8');
+const SEM_ALVO = ALVO ? false : 'defina ORIA_ALVO=<clone do Oria-Digital> para ler o plano real';
 const TOKEN = 'ghp_TOKEN_SECRETO_DE_TESTE';
 const AGORA = Date.parse('2026-12-03T16:00:00Z');
 const b64 = (s) => Buffer.from(s).toString('base64');
@@ -23,7 +29,9 @@ const b64 = (s) => Buffer.from(s).toString('base64');
 function falso(rotas) {
   const chamadas = [];
   const fetch = async (url, op) => {
-    const caminho = url.replace('https://api.github.com/repos/rodrigovaroto-wq/Oria-Digital/', '');
+    // As rotas do quadro (repositório da plataforma) levam o prefixo 'plataforma:' na chave.
+    const caminho = url.replace('https://api.github.com/repos/rodrigovaroto-wq/Oria-Digital/', '')
+      .replace('https://api.github.com/repos/rodrigovaroto-wq/oria-plataforma-agentes/', 'plataforma:');
     const chave = `${op.method} ${caminho}`;
     chamadas.push({ chave, corpo: op.body ? JSON.parse(op.body) : null, auth: op.headers.authorization });
     const achou = Object.entries(rotas).find(([k]) => k === chave || (k.endsWith('*') && chave.startsWith(k.slice(0, -1))));
@@ -40,8 +48,8 @@ const commit = (msg, iso, sha) => ({ sha: sha ?? `c${String(++seq).padStart(9, '
 const DONO = { login: 'rodrigovaroto-wq' };
 
 // ---------- plano ----------
-test('plano real: cada fase tem itens, e a Fase 4 (Situação na 4ª coluna) não some', () => {
-  const itens = itensDoPlano(ler(PLANO));
+test('plano real: cada fase tem itens, e a Fase 4 (Situação na 4ª coluna) não some', { skip: SEM_ALVO }, () => {
+  const itens = itensDoPlano(lerAlvo(PLANO));
   const porFase = Object.groupBy(itens, (i) => i.fase);
   for (const f of ['0', '1', '2', '3', '4']) assert.ok(porFase[f]?.length > 0, `fase ${f} sem itens`);
   assert.ok(itens.every((i) => ['FEITO', 'DESENVOLVER', 'CORRIGIR', 'OUTRO'].includes(i.situacao)), 'situação fora do conjunto conhecido');
@@ -58,8 +66,8 @@ test('Fase A: a situação vem da linha explícita "Situação:"; sem ela, NAO_D
   assert.equal(f.find((x) => x.id === 'A').pct, 0, 'não declarada não conta como feita');
 });
 
-test('o arquivo real da Fase A declara a situação de todas as etapas', () => {
-  const it = itensFaseA(ler(FASE_A));
+test('o arquivo real da Fase A declara a situação de todas as etapas', { skip: SEM_ALVO }, () => {
+  const it = itensFaseA(lerAlvo(FASE_A));
   assert.ok(it.length >= 5);
   assert.deepEqual(it.filter((i) => i.situacao === 'NAO_DECLARADA').map((i) => i.id), []);
 });
@@ -160,18 +168,17 @@ function rotasBase(extra = {}) {
     // Branch sem PR aberto (não "PR ilegível": sem esta rota, o falso dava 404 e a tela marcava sem leitura).
     'GET pulls?state=open&head=rodrigovaroto-wq%3Aclaude%2Frobo-2026-12-03': [],
     'GET git/matching-refs/heads/claude/robo-': [{ ref: 'refs/heads/claude/robo-2026-12-03' }, { ref: 'refs/heads/claude/robo-salvo' }],
-    'GET contents/.claude/robo/QUADRO.md?ref=main': { content: b64('Merge automático: DESLIGADO\n\n## Fila do dono\n\n- [ ] aplicar 0305\n') },
+    'GET plataforma:contents/.claude/robo/QUADRO.md?ref=main': { content: b64('Merge automático: DESLIGADO\n\n## Fila do dono\n\n- [ ] aplicar 0305\n') },
     'GET commits/claude%2Frobo-salvo': commit('foto 2026-12-03 12:55 de claude/robo-2026-12-03\n\n[acao: corrigindo]', '2026-12-03T15:55:00Z'),
     'GET commits?sha=claude%2Frobo-2026-12-03&per_page=6': [commit('feat: a\n\nReserva: #331 fatia 1', '2026-12-03T15:00:00Z')],
     'GET commits?sha=claude%2Frobo-2026-12-03&since=*': [commit('feat: a\n\nReserva: #331 fatia 1', '2026-12-03T15:00:00Z')],
-    'GET contents/.claude/robo/QUADRO.md?ref=claude%2Frobo-2026-12-03': { content: b64('# Quadro da raia 1') },
-    [`GET contents/${PLANO.split('/').map(encodeURIComponent).join('/')}?ref=main`]: { content: b64(ler(PLANO)) },
-    [`GET contents/${FASE_A.split('/').map(encodeURIComponent).join('/')}?ref=main`]: { content: b64(ler(FASE_A)) },
+    [`GET contents/${PLANO.split('/').map(encodeURIComponent).join('/')}?ref=main`]: { content: b64(lerAlvo(PLANO)) },
+    [`GET contents/${FASE_A.split('/').map(encodeURIComponent).join('/')}?ref=main`]: { content: b64(lerAlvo(FASE_A)) },
     ...extra,
   };
 }
 
-test('estado: agente vivo pela foto, ação, tarefa com fatias, pergunta aguardando, comando entendido', async () => {
+test('estado: agente vivo pela foto, ação, tarefa com fatias, pergunta aguardando, comando entendido', { skip: SEM_ALVO }, async () => {
   const { gh } = falso(rotasBase());
   const e = await montarEstado(gh, AGORA);
   const claude = e.agentes.find((a) => a.id === 'claude');
@@ -292,7 +299,7 @@ test('cota: comando fechado não lê comentários, e só os 20 comandos mais rec
 });
 
 test('quadro compartilhado ilegível entra em erros (a fila do dono não some calada)', async () => {
-  const { gh } = falso(rotasBase({ 'GET contents/.claude/robo/QUADRO.md?ref=main': { status: 500, body: { message: 'boom' } } }));
+  const { gh } = falso(rotasBase({ 'GET plataforma:contents/.claude/robo/QUADRO.md?ref=main': { status: 500, body: { message: 'boom' } } }));
   const e = await montarEstado(gh, AGORA);
   assert.ok(e.erros.some((x) => /Quadro compartilhado: .*500/.test(x)));
   assert.equal(e.mergeAutomatico, null);
@@ -408,12 +415,17 @@ test('merge: funde com sha = head conferido; recusa checks pendentes, status nã
 
 // Revisor de segurança, 4º ciclo (ALTO): o veredito na descrição não muda quando o head muda.
 // (MÉDIO): fundido o PR de outra raia, este não rodou junto com a main nova.
-test('merge: só o head revisado (ou ele + só o quadro) e só sem a main ter andado', async () => {
+test('merge: só o head revisado, nada depois dele, e só sem a main ter andado', async () => {
   const cmp = (status, files) => ({ status: 200, body: { status, ahead_by: 1, behind_by: 0, files } });
   const corpoR = (sha) => VEREDITO.replace('Revisado: aaaa111', `Revisado: ${sha}`);
+  // Até 07/12/2026 um head só com quadro depois do revisado passava. O quadro saiu do repositório
+  // alvo: um arquivo com esse nome depois da revisão é código novo sem revisão.
   const quadroDepois = falso(rotasMerge({ head: 'bbbb222', corpo: corpoR('aaaaaaa1'), extra: { 'GET compare/aaaaaaa1...bbbb222': cmp('ahead', [{ filename: '.claude/robo/raias/2/QUADRO.md' }, { filename: '.claude/robo/QUADRO.md' }]) } }));
-  await fazerMerge(quadroDepois.gh, { numero: 50, headVisto: 'bbbb222' });
-  assert.deepEqual(quadroDepois.chamadas.at(-1).corpo, { merge_method: 'merge', sha: 'bbbb222' }, 'depois da revisão, só o quadro: pode');
+  await assert.rejects(fazerMerge(quadroDepois.gh, { numero: 50, headVisto: 'bbbb222' }), /head mudou depois da revisão/, 'nem "só o quadro" passa depois da revisão');
+  assert.ok(!quadroDepois.chamadas.some((c) => c.chave.startsWith('PUT')), 'sem merge');
+  const mesmoHead = falso(rotasMerge({ head: 'aaaaaaa1', corpo: corpoR('aaaaaaa1') }));
+  await fazerMerge(mesmoHead.gh, { numero: 50, headVisto: 'aaaaaaa1' });
+  assert.deepEqual(mesmoHead.chamadas.at(-1).corpo, { merge_method: 'merge', sha: 'aaaaaaa1' }, 'head = revisado: pode');
 
   const codigoDepois = falso(rotasMerge({ head: 'bbbb222', corpo: corpoR('aaaaaaa1'), extra: { 'GET compare/aaaaaaa1...bbbb222': cmp('ahead', [{ filename: '.claude/robo/QUADRO.md' }, { filename: 'painel/lib/acoes.mjs' }]) } }));
   await assert.rejects(fazerMerge(codigoDepois.gh, { numero: 50, headVisto: 'bbbb222' }), /head mudou depois da revisão/);

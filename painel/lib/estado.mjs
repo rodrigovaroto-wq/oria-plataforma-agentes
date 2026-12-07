@@ -123,7 +123,7 @@ export async function montarEstado(gh, agora = Date.now(), { raiasAtivas = RAIAS
   });
   if (branches.erro) erros.push(`Branches: ${branches.erro}`);
 
-  const quadroMain = await seguro(() => gh.arquivo('.claude/robo/QUADRO.md'));
+  const quadroMain = await seguro(() => gh.quadro('.claude/robo/QUADRO.md'));
   let mergeAutomatico = null, filaDono = null;
   if (typeof quadroMain === 'string') {
     mergeAutomatico = /^Merge automático: LIGADO$/m.test(quadroMain);
@@ -352,7 +352,7 @@ async function montarAgente(gh, a, { reservas, branches, agora, fontes, raiasAti
 
   // Quadro da raia.
   if (a.quadro) {
-    const q = await seguro(() => gh.arquivo(a.quadro, ag.branch ?? 'main'));
+    const q = await seguro(() => gh.quadro(a.quadro));
     ag.quadro = q?.erro ? { erro: q.erro } : q;
   }
   return ag;

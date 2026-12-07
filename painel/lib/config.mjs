@@ -4,6 +4,11 @@
 // `painel/test/painel.test.mjs` lê o checkpoint.sh e reprova se os nomes divergirem.
 
 export const REPO = 'rodrigovaroto-wq/Oria-Digital';
+// Onde moram os quadros e a chave "Merge automático:". Desde 07/12/2026 o robô e os quadros vivem na
+// plataforma; o trabalho (branches, PRs, issues, plano) continua em REPO. Ler o quadro de REPO daria
+// "arquivo não encontrado" para sempre, e o painel mostraria o merge como desligado sem ninguém ter
+// desligado.
+export const REPO_QUADRO = 'rodrigovaroto-wq/oria-plataforma-agentes';
 export const DONO = 'rodrigovaroto-wq';
 
 // Horários de São Paulo. Os da raia 1 são os das tarefas da conta pessoal; os outros, os da
