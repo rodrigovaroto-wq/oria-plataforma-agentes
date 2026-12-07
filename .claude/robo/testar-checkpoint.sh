@@ -66,6 +66,9 @@ esac
 DUBLE
 chmod +x "$base/bin/gh"
 export PATH="$base/bin:$PATH"
+# O script mora no repositório da plataforma, os fixtures são outros repositórios: sem isto o script
+# se acharia em modo de dois repositórios nas quatro seções antigas.
+export ROBO_PLATAFORMA=alvo
 
 declare -A ok=() ruim=() pulados=()
 secao=raia1
@@ -699,12 +702,15 @@ git init -q --bare "$PL"; git clone -q "$PL" "$base/pl" 2>/dev/null
 (cd "$base/pl" && git switch -q -c main && mkdir -p .claude/robo/raias/2 \
   && printf '%s\n' "# Quadro" "" "Merge automático: DESLIGADO" "" "## Fila do dono" "" \
        "- [ ] 2026-12-04 — aplicar 0305 [raia 2]" "- [ ] 2026-12-04 — republicar o macro [raia 1]" > .claude/robo/QUADRO.md \
-  && echo r2 > .claude/robo/raias/2/QUADRO.md && git add -A && git commit -qm base && git push -q origin main)
+  && echo r2 > .claude/robo/raias/2/QUADRO.md && cp "$script" .claude/robo/checkpoint.sh \
+  && git add -A && git commit -qm base && git push -q origin main)
 cd "$base/c0"; echo "# quadro velho do alvo, sem fila" > .claude/robo/QUADRO.md; git commit -qam velho; git push -q origin main 2>/dev/null
 clone t1 "$R2"; cd "$base/t1"
 pf() { ROBO_PLATAFORMA="$base/pl" bash "$script" "$@" 2>&1; }
 s="$(pf raia2 fila)"; confere "fila lê o quadro da plataforma, não o do alvo → FILA-OK 2" tem "$s" "FILA-OK 2"
-s="$(cp_ raia2 fila)"; rc=$?; confere "sem ROBO_PLATAFORMA lê o do alvo (arranjo antigo) → exit 7" test "$rc" = 7
+s="$(env -u ROBO_PLATAFORMA bash "$base/pl/.claude/robo/checkpoint.sh" raia2 fila 2>&1)"
+confere "sem a variável, a plataforma é o repositório onde o script mora → FILA-OK 2" tem "$s" "FILA-OK 2"
+s="$(cp_ raia2 fila)"; rc=$?; confere "ROBO_PLATAFORMA=alvo lê o do alvo (arranjo antigo) → exit 7" test "$rc" = 7
 s="$(pf raia2 quadro)"; confere "quadro sem mudança → nada a gravar" tem "$s" "QUADRO-OK sem mudança"
 cd "$base/pl"; echo "- [ ] 2026-12-05 — nova pergunta [raia 2]" >> .claude/robo/QUADRO.md; echo r2b >> .claude/robo/raias/2/QUADRO.md
 cd "$base/t1"; s="$(pf raia2 quadro "quadro 2A")"; confere "quadro grava e empurra → QUADRO-OK" tem "$s" "QUADRO-OK"
@@ -724,7 +730,7 @@ git clone -q -b main "$PL" "$base/pl2" 2>/dev/null; (cd "$base/pl2" && echo "- [
 cd "$base/pl"; printf '%s\n' "r3" > .claude/robo/raias/2/QUADRO.md
 cd "$base/t1"; s="$(pf raia2 quadro "depois da outra")"; confere "main andou (non-fast-forward) → refaz sobre ela e grava" tem "$s" "QUADRO-OK"
 confere "as duas mudanças estão na main" bash -c 'git --git-dir="$1" show main:.claude/robo/QUADRO.md | grep -q "de outra raia" && [ "$(git --git-dir="$1" show main:.claude/robo/raias/2/QUADRO.md)" = r3 ]' _ "$PL"
-cd "$base/t1"; s="$(cp_ raia2 quadro)"; rc=$?; confere "modo quadro sem ROBO_PLATAFORMA → exit 2" test "$rc" = 2
+cd "$base/t1"; s="$(cp_ raia2 quadro)"; rc=$?; confere "modo quadro no arranjo de um repositório → exit 2" test "$rc" = 2
 
 # === placar ========================================================================================
 falhou=0
